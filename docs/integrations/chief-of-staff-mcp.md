@@ -222,4 +222,17 @@ not put them in the deployed tree. Include the MCP HTTP replay and reader tests
 in release verification, and confirm its route precedes all session guards.
 Do not assume a `Published your App` checkpoint is empty.
 
+`chiefOfStaffMcp.registration.test.ts` exercises the real root API router
+without a browser session. It fails when registration is missing or placed
+behind session guards, and distinguishes the integration's 401/503 responses
+from ordinary login rejection. It is included in the normal API test suite.
+Run it directly with:
+
+```bash
+pnpm --filter @workspace/api-server exec vitest run src/routes/chiefOfStaffMcp.registration.test.ts
+```
+
+The automated tests use temporary synthetic bearer credentials, so GitHub CI
+does not need the real integration secret. Never add that secret to test fixtures.
+
 Restoration itself does not publish or prove the live Claude connector works.

@@ -1,4 +1,4 @@
-import { afterAll,beforeAll,describe,expect,it } from "vitest";
+import { afterAll,beforeAll,describe,expect,it,vi } from "vitest";
 import { db } from "@workspace/db";
 import * as s from "@workspace/db/schema";
 import { eq,inArray,sql } from "drizzle-orm";
@@ -152,10 +152,11 @@ describe("chief-of-staff reader against isolated PostgreSQL",()=>{
     const result=await db.select({name:s.people.fullName}).from(s.people).where(eq(s.people.id,person));
     expect(result[0].name).toBe("Chief Test Contact");
   });
-  it("accepts the existing configured bearer for initialize/list/a real tool read, not a session", async()=>{
-    // Use the existing token only in memory. Never print it or reflect it in assertions.
-    const token=process.env.CHIEF_OF_STAFF_MCP_AUTH_TOKEN;
-    if (!token) throw new Error("Existing MCP secret must be configured for this proof");
+  it("accepts a configured bearer for initialize/list/a real tool read, not a session", async()=>{
+    // CI must not need a real machine credential. The existing-token proof
+    // was performed separately against the local running API.
+    const token="synthetic-reader-integration-test-only";
+    vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN",token);
     const app=express(); app.use(express.json()); app.use("/api",chiefRouter);
     app.use((_req,res)=>res.status(401).send("Unauthorized"));
     const server:Server=app.listen(0,"127.0.0.1");
@@ -180,6 +181,7 @@ describe("chief-of-staff reader against isolated PostgreSQL",()=>{
       const refused=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
       expect(refused.status).toBe(401);
     } finally {
+      vi.unstubAllEnvs();
       await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));
     }
   });
