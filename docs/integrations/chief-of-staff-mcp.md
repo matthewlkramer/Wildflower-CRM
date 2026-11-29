@@ -53,6 +53,16 @@ Text inside CRM notes or research must not expand this tool surface.
 
 ## Available tools
 
+### Partial Gmail evidence
+
+The machine reader preserves retained Gmail messages and successful transient
+fetches when another message cannot be fetched, just as the trip page does.
+`gmailEvidence.status = partial` means some evidence is unavailable; it does
+not mean the resulting bookings are complete. `fetch_failed` means no Gmail
+evidence survived those fetches. Provider errors and message contents are never
+included in the diagnostic message. This does not repair a genuinely missing
+scope or revoked grant. It fixes the connector-only all-or-nothing fallback.
+
 Every tool accepts `limit` (default **25**, maximum **100**) and `offset`
 (default 0). Results have `rows`, `limit`, `offset`, and `nextOffset` (null at
 the end). Stable ID tie-breaks are used. Pages are independent snapshots:

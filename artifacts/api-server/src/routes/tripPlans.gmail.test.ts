@@ -77,8 +77,29 @@ describe("machine trip Gmail evidence", () => {
     expect(mocks.grant).not.toHaveBeenCalled();
     expect(mocks.select).not.toHaveBeenCalled();
   });
-  it("labels calendar-only fallback when Gmail fetch fails", async () => {
+  it("preserves retained Gmail evidence when a provider fetch fails", async () => {
     reads([retained], [{ gmailMessageId: "skipped", subject: "Flight", sentAt: retained.sentAt }]);
+    mocks.message.mockRejectedValue(new Error("PRIVATE provider response"));
+    const result = await loadTripTravelMessages(trip, "matt-test", true);
+    expect(result.messages).toEqual([retained]);
+    expect(result.gmailEvidence.status).toBe("partial");
+    expect(JSON.stringify(result)).not.toContain("PRIVATE");
+  });
+  it("keeps successful transient messages even if another candidate fails", async () => {
+    reads([], [
+      { gmailMessageId: "good", subject: "Flight", sentAt: retained.sentAt },
+      { gmailMessageId: "gone", subject: "Hotel", sentAt: retained.sentAt },
+    ]);
+    mocks.message.mockResolvedValueOnce({ payload: { headers: [], body: {} } })
+      .mockRejectedValueOnce(new Error("PRIVATE provider response"));
+    const result = await loadTripTravelMessages(trip, "matt-test", true);
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]).toMatchObject({ gmailMessageId: "good" });
+    expect(result.gmailEvidence.status).toBe("partial");
+    expect(JSON.stringify(result)).not.toContain("PRIVATE");
+  });
+  it("reports calendar-only fallback only when all Gmail evidence is unavailable", async () => {
+    reads([], [{ gmailMessageId: "gone", subject: "Flight", sentAt: retained.sentAt }]);
     mocks.message.mockRejectedValue(new Error("PRIVATE provider response"));
     const result = await loadTripTravelMessages(trip, "matt-test", true);
     expect(result.messages).toEqual([]);
