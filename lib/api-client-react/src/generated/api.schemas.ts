@@ -9418,6 +9418,25 @@ export interface TripVisit {
   updatedAt: string;
 }
 
+export type TripPlanDetailGmailEvidenceStatus = typeof TripPlanDetailGmailEvidenceStatus[keyof typeof TripPlanDetailGmailEvidenceStatus];
+
+
+export const TripPlanDetailGmailEvidenceStatus = {
+  available: 'available',
+  not_connected: 'not_connected',
+  refresh_failed: 'refresh_failed',
+  fetch_failed: 'fetch_failed',
+  not_mailbox_owner: 'not_mailbox_owner',
+} as const;
+
+/**
+ * Gmail booking availability; credential refresh is allowed without CRM writes.
+ */
+export type TripPlanDetailGmailEvidence = {
+  readonly status: TripPlanDetailGmailEvidenceStatus;
+  readonly message: string | null;
+};
+
 export interface TripComment {
   id: string;
   tripId: string;
@@ -9470,6 +9489,8 @@ export interface CalendarEvent {
 }
 
 export type TripPlanDetail = TripPlanSummary & {
+  /** Gmail booking availability; credential refresh is allowed without CRM writes. */
+  readonly gmailEvidence?: TripPlanDetailGmailEvidence;
   visits: TripVisit[];
   comments: TripComment[];
   calendarEvents: CalendarEvent[];

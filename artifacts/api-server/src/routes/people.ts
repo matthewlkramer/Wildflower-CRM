@@ -33,6 +33,7 @@ import {
   BulkArchivePeopleBody,
 } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/requireAuth";
+import { personLastContactedExpr } from "../lib/contactLastContact";
 import { expandRegionIdsForFilter } from "../lib/regionContainment";
 import {
   asyncHandler,
@@ -175,24 +176,7 @@ const PEOPLE_ID = sql.raw(`"people"."id"`);
 // Private communication contributes to the date for everyone, while its
 // message/event details remain protected by their normal read permissions.
 function peopleLastContactedExpr(): SQL {
-  return sql`(
-    SELECT MAX(contact_date) FROM (
-      SELECT "people"."last_contacted" AS contact_date
-      UNION ALL
-      SELECT MAX(i.occurred_at::date) FROM interactions i
-        WHERE i.archived_at IS NULL AND i.person_ids @> ARRAY[${PEOPLE_ID}]::text[]
-          AND i.occurred_at <= NOW()
-      UNION ALL
-      SELECT MAX(m.sent_at::date) FROM email_messages m
-        WHERE m.matched_person_ids @> ARRAY[${PEOPLE_ID}]::text[]
-          AND m.sent_at <= NOW()
-      UNION ALL
-      SELECT MAX(c.start_at::date) FROM calendar_events c
-        WHERE c.matched_person_ids @> ARRAY[${PEOPLE_ID}]::text[]
-          AND c.start_at <= NOW()
-          AND c.status IS DISTINCT FROM 'cancelled'
-    ) contact_dates
-  )`;
+  return personLastContactedExpr(PEOPLE_ID);
 }
 
 // Rollup expressions are defined once and reused by both the SELECT

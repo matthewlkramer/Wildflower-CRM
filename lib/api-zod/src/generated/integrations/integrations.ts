@@ -8,6 +8,24 @@
 import * as zod from "zod";
 
 /**
+ * Stateless Streamable HTTP MCP, protocol 2025-06-18, authenticated by CHIEF_OF_STAFF_MCP_AUTH_TOKEN rather than a user session. Envelope and params extensions such as _meta are ignored; omitted arguments means an empty object. Unknown tool argument keys are rejected. CRM access is read-only; only Matt's own Google credentials may be refreshed.
+ * @summary Read-only MCP tools delegated to Matt's CRM team-member identity.
+ */
+export const ChiefOfStaffMcpBody = zod.object({
+  jsonrpc: zod.literal("2.0"),
+  id: zod.union([zod.string(), zod.number(), zod.null()]).optional(),
+  method: zod.string(),
+  params: zod.record(zod.string(), zod.unknown()).optional(),
+});
+
+export const ChiefOfStaffMcpResponse = zod.object({
+  jsonrpc: zod.literal("2.0"),
+  id: zod.union([zod.string(), zod.number(), zod.null()]),
+  result: zod.record(zod.string(), zod.unknown()).optional(),
+  error: zod.record(zod.string(), zod.unknown()).optional(),
+});
+
+/**
  * @summary Stateless MCP endpoint used by the scheduled ChatGPT Flodesk engagement bridge. Authenticates with the dedicated FLODESK_CHATGPT_MCP_AUTH_TOKEN bearer secret rather than a user session.
  */
 

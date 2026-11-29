@@ -150,6 +150,21 @@ export const GetTripPlanResponse = zod
   })
   .and(
     zod.object({
+      gmailEvidence: zod
+        .object({
+          status: zod.enum([
+            "available",
+            "not_connected",
+            "refresh_failed",
+            "fetch_failed",
+            "not_mailbox_owner",
+          ]),
+          message: zod.string().nullable(),
+        })
+        .optional()
+        .describe(
+          "Gmail booking availability; credential refresh is allowed without CRM writes.",
+        ),
       visits: zod.array(
         zod.object({
           id: zod.string(),
@@ -555,6 +570,21 @@ export const DraftTripVisitsResponse = zod
   })
   .and(
     zod.object({
+      gmailEvidence: zod
+        .object({
+          status: zod.enum([
+            "available",
+            "not_connected",
+            "refresh_failed",
+            "fetch_failed",
+            "not_mailbox_owner",
+          ]),
+          message: zod.string().nullable(),
+        })
+        .optional()
+        .describe(
+          "Gmail booking availability; credential refresh is allowed without CRM writes.",
+        ),
       visits: zod.array(
         zod.object({
           id: zod.string(),

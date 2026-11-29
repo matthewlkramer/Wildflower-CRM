@@ -40,6 +40,8 @@ const REFRESH_MARGIN_MS = 60 * 1000;
 
 export async function getValidGoogleAccessTokenForUser(
   userId: string,
+  // Read-only consumers may maintain credentials, but never CRM/sync data.
+  _options: { readOnly?: boolean } = {},
 ): Promise<ActiveGoogleGrant | null> {
   const row = await db
     .select()

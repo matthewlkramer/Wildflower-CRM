@@ -2,6 +2,7 @@ import fundraisingRouter from "./fundraising";
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
 import flodeskChatgptMcpRouter from "./flodeskChatgptMcp";
+import chiefOfStaffMcpRouter from "./chiefOfStaffMcp";
 import conferenceResearchIntegrationRouter from "./conferenceResearchIntegration";
 import zoomWebhookRouter from "./zoomWebhook";
 import emailGatewayIntegrationRouter from "./emailGatewayIntegration";
@@ -87,6 +88,8 @@ router.use(healthRouter);
 // must be mounted before the first sub-router that applies session auth at its
 // module root.
 router.use(flodeskChatgptMcpRouter);
+// Dedicated bearer auth must run before session-authenticated subrouters.
+router.use(chiefOfStaffMcpRouter);
 router.use(conferenceResearchIntegrationRouter);
 // Zoom authenticates with its own request signature (no user session), so it
 // mounts with the other machine-to-machine routers, ahead of session auth.
