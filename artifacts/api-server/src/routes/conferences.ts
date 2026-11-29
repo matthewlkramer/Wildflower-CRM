@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { ActivityMutationError,auditActivityMutation,guardConnectorEdit,requireMutationActor,type MutationOrigin } from "../lib/activityMutations";
+import { activityCommandResponse } from "../lib/chiefCommand";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import {
@@ -88,7 +90,7 @@ const conferenceTypeMergeBody = z.object({
     .optional(),
 });
 
-const conferenceEventCreateBody = z.object({
+export const conferenceEventCreateBody = z.object({
   conferenceTypeId: z.string().min(1),
   year: z.number().int().min(2000).max(2200),
   nameOverride: z.string().nullable().optional(),
@@ -102,7 +104,7 @@ const conferenceEventCreateBody = z.object({
   notes: z.string().nullable().optional(),
 });
 
-const conferenceEventPatchBody = conferenceEventCreateBody.partial();
+export const conferenceEventPatchBody = conferenceEventCreateBody.partial();
 
 function eventResponse<T extends { startDate: string | null }>(event: T) {
   return { ...event, datesUnknown: event.startDate === null };
@@ -244,27 +246,36 @@ router.get("/conference-types", asyncHandler(async (req, res) => {
   res.json(rows);
 }));
 
-router.post("/conference-types", asyncHandler(async (req, res) => {
+export async function createConferenceTypeCommand(req:Request,res:Response,origin:MutationOrigin="ui") {
   const userId = requireAdminActor(req, res); if (!userId) return;
   const body = parseOrBadRequest(CreateConferenceTypeBody, req.body, res); if (!body) return;
   const displayName = body.displayName.trim();
   if (!displayName) { res.status(400).json({ error: "validation_error", message: "displayName cannot be blank" }); return; }
   let created;
   try {
-    [created] = await db.insert(conferenceTypes).values({
+    created = await db.transaction(async tx=>{
+      const user=await requireMutationActor(tx,req,origin);
+      if(origin==="chief-of-staff") {
+        if(user.role!=="admin") throw new ActivityMutationError(403,"Conference type editing requires an administrator.");
+        guardConnectorEdit(body);
+      }
+      const [row]=await tx.insert(conferenceTypes).values({
       id: newId(), displayName, aliases: [...new Set((body.aliases ?? []).map((alias) => alias.trim()).filter(Boolean))],
       organizer: body.organizer?.trim() || null, websiteUrl: body.websiteUrl ?? null,
       active: body.active ?? true, notes: body.notes ?? null,
-    }).returning();
+      }).returning();
+      await auditActivityMutation(tx,req,origin,"conference_type",undefined,row);
+      return row;
+    });
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
     res.status(409).json({ error: "conference_type_name_conflict", message: "A conference type with this display name already exists." }); return;
   }
-  await recordAudit(db, req, { action: "create", entityType: "conference_type", entityId: created.id, summary: `Created conference type ${created.displayName}` });
   res.status(201).json(created);
-}));
+}
+router.post("/conference-types",asyncHandler((req,res)=>activityCommandResponse(res,()=>createConferenceTypeCommand(req,res))));
 
-router.patch("/conference-types/:id", asyncHandler(async (req, res) => {
+export async function updateConferenceTypeCommand(req:Request,res:Response,origin:MutationOrigin="ui") {
   const userId = requireAdminActor(req, res); if (!userId) return;
   const body = parseOrBadRequest(UpdateConferenceTypeBody, req.body, res); if (!body) return;
   if (Object.keys(body).length === 0) { res.status(400).json({ error: "validation_error", message: "At least one conference type field is required." }); return; }
@@ -280,15 +291,26 @@ router.patch("/conference-types/:id", asyncHandler(async (req, res) => {
   if (body.notes !== undefined) set.notes = body.notes;
   let updated;
   try {
-    [updated] = await db.update(conferenceTypes).set(set).where(eq(conferenceTypes.id, paramId(req))).returning();
+    updated=await db.transaction(async tx=>{
+      const user=await requireMutationActor(tx,req,origin);
+      const [before]=await tx.select().from(conferenceTypes).where(eq(conferenceTypes.id,paramId(req))).for("update");
+      if(!before)return undefined;
+      if(origin==="chief-of-staff") {
+        if(user.role!=="admin") throw new ActivityMutationError(403,"Conference type editing requires an administrator.");
+        guardConnectorEdit(body,before);
+      }
+      const [row]=await tx.update(conferenceTypes).set(set).where(eq(conferenceTypes.id,paramId(req))).returning();
+      await auditActivityMutation(tx,req,origin,"conference_type",before,row);
+      return row;
+    });
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
     res.status(409).json({ error: "conference_type_name_conflict", message: "A conference type with this display name already exists." }); return;
   }
   if (!updated) { notFound(res, "conference type"); return; }
-  await recordAudit(db, req, { action: "update", entityType: "conference_type", entityId: updated.id, summary: `Updated conference type ${updated.displayName}` });
   res.json(updated);
-}));
+}
+router.patch("/conference-types/:id",asyncHandler((req,res)=>activityCommandResponse(res,()=>updateConferenceTypeCommand(req,res))));
 
 router.delete("/conference-types/:id", asyncHandler(async (req, res) => {
   const userId = requireAdminActor(req, res); if (!userId) return;
@@ -406,9 +428,7 @@ router.get("/conference-events", asyncHandler(async (req, res) => {
   res.json(rows);
 }));
 
-router.post(
-  "/conference-events",
-  asyncHandler(async (req, res) => {
+export async function createConferenceCommand(req:Request,res:Response,origin:MutationOrigin="ui") {
     const userId = requireWrite(req, res);
     if (!userId) return;
     const body = parseOrBadRequest(conferenceEventCreateBody, req.body, res);
@@ -440,7 +460,10 @@ router.post(
     const now = new Date();
     let created;
     try {
-      [created] = await db
+      created=await db.transaction(async tx=>{
+        await requireMutationActor(tx,req,origin);
+        if(origin==="chief-of-staff") guardConnectorEdit(body);
+        const [row] = await tx
         .insert(conferenceEvents)
         .values({
           id: newId(),
@@ -462,6 +485,9 @@ router.post(
           notes: body.notes ?? null,
         })
         .returning();
+        await auditActivityMutation(tx,req,origin,"conference_event",undefined,row);
+        return row;
+      });
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       res
@@ -472,12 +498,6 @@ router.post(
         });
       return;
     }
-    await recordAudit(db, req, {
-      action: "create",
-      entityType: "conference_event",
-      entityId: created.id,
-      summary: `Created ${eventDisplay(created, type.displayName)}`,
-    });
     await enqueueConferenceResearch(
       created.id,
       created.startDate ? "agenda_speakers" : "dates",
@@ -485,8 +505,8 @@ router.post(
       userId,
     );
     res.status(201).json(eventResponse(created));
-  }),
-);
+}
+router.post("/conference-events",asyncHandler((req,res)=>activityCommandResponse(res,()=>createConferenceCommand(req,res))));
 
 router.get("/conference-events/:id", asyncHandler(async (req, res) => {
   const params = parseOrBadRequest(GetConferenceEventParams, req.params, res); if (!params) return;
@@ -495,9 +515,7 @@ router.get("/conference-events/:id", asyncHandler(async (req, res) => {
   res.json(eventResponse(event));
 }));
 
-router.patch(
-  "/conference-events/:id",
-  asyncHandler(async (req, res) => {
+export async function updateConferenceCommand(req:Request,res:Response,origin:MutationOrigin="ui") {
     const userId = requireWrite(req, res);
     if (!userId) return;
     const body = parseOrBadRequest(conferenceEventPatchBody, req.body, res);
@@ -526,12 +544,14 @@ router.patch(
         };
     try {
       outcome = await db.transaction(async (tx) => {
+        await requireMutationActor(tx,req,origin);
         const [existing] = await tx
           .select()
           .from(conferenceEvents)
           .where(eq(conferenceEvents.id, id))
           .for("update");
         if (!existing) return { kind: "missing" as const };
+        if(origin==="chief-of-staff") guardConnectorEdit(body,existing);
         const conferenceTypeId =
           body.conferenceTypeId ?? existing.conferenceTypeId;
         const year = body.year ?? existing.year;
@@ -614,12 +634,7 @@ router.patch(
           .set(set)
           .where(eq(conferenceEvents.id, id))
           .returning();
-        await recordAudit(tx, req, {
-          action: "update",
-          entityType: "conference_event",
-          entityId: event.id,
-          summary: "Updated conference event",
-        });
+        await auditActivityMutation(tx,req,origin,"conference_event",existing,event);
         const siteUrlBecameAvailable =
           !!body.attendeeSiteUrl &&
           body.attendeeSiteUrl !== existing.attendeeSiteUrl;
@@ -668,8 +683,8 @@ router.patch(
       );
     }
     res.json(eventResponse(outcome.event));
-  }),
-);
+}
+router.patch("/conference-events/:id",asyncHandler((req,res)=>activityCommandResponse(res,()=>updateConferenceCommand(req,res))));
 
 router.get("/conference-events/:id/attendance", asyncHandler(async (req, res) => {
   const params = parseOrBadRequest(ListConferenceAttendanceParams, req.params, res); if (!params) return;

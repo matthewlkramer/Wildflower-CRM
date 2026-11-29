@@ -8,8 +8,8 @@
 import * as zod from "zod";
 
 /**
- * Stateless Streamable HTTP MCP, protocol 2025-06-18, authenticated by CHIEF_OF_STAFF_MCP_AUTH_TOKEN rather than a user session. Envelope and params extensions such as _meta are ignored; omitted arguments means an empty object. Unknown tool argument keys are rejected. CRM access includes six unchanged read tools and four allowlisted task/logged-contact write tools. Writes reuse app mutation services and atomically record Matt and chief-of-staff connector attribution in audit history. No delete, archive, merge, bulk write, arbitrary route or SQL tools. Google credential maintenance remains scoped to Matt's own grant.
- * @summary Bounded MCP reads and non-destructive task/contact writes delegated to Matt.
+ * Stateless Streamable HTTP MCP, protocol 2025-06-18, authenticated by CHIEF_OF_STAFF_MCP_AUTH_TOKEN rather than a user session. Envelope and params extensions such as _meta are ignored; omitted arguments means an empty object. Unknown tool argument keys are rejected. CRM access includes six unchanged read tools and allowlisted writes for tasks, logged contacts, text meeting notes, people, organizations, organization affiliations, trips and conferences. Reversible person, organization and trip archives are supported; restore and conference-type administration retain the app's administrator-only permissions. Writes reuse app domain commands and atomically record Matt and chief-of-staff connector attribution in audit history. No hard delete, merge, bulk write, arbitrary route or SQL tools. Opportunity/pledge financial and lifecycle writes are not exposed. Google credential maintenance remains scoped to Matt's own grant.
+ * @summary Bounded MCP reads and audited CRM writes delegated to Matt.
  */
 export const ChiefOfStaffMcpBody = zod.object({
   jsonrpc: zod.literal("2.0"),

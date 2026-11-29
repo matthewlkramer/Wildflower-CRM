@@ -21,6 +21,7 @@ code/docs and update or archive the stale memory.
 - [Money sync and reconciliation](money-sync-reconciliation.md) — QuickBooks, Stripe, Donorbox ingest, payment applications, settlement links, source links (live), workbench lessons. Read the canonical reconciliation docs before individual notes.
 - [Email and calendar](email-calendar-sync.md) — Gmail/Calendar sync, open tracking, email intelligence, Flodesk, dedup.
 - [CRM domain notes](crm-domain-notes.md) — gifts/pledges, donors/orgs/people, lists/dashboards, tasks/ingestion/admin feature lessons.
+- [Chief-of-staff write policy](chief-connector-write-policy.md) — existing reversible archives are allowed; never delete or bypass canonical app rules and atomic history.
 - [Platform and delivery notes](platform-and-delivery-notes.md) — build/env, API plumbing, prod-migration and data-operation gotchas.
 - [Scheduled conference research safety](conference-scheduled-run-safety.md) — a one-shot worker must own its advisory lock; a supervising process cannot safely hold it on the worker's behalf.
 

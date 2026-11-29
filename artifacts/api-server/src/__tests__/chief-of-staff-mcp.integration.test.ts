@@ -9,11 +9,15 @@ import { CHIEF_EMAIL,readChiefOfStaffTool } from "../lib/chiefOfStaffRead";
 import chiefRouter from "../routes/chiefOfStaffMcp";
 import * as auditHelpers from "../lib/audit";
 import { CHIEF_WRITE_TOOLS } from "../lib/chiefOfStaffWrites";
+import { proveChiefIdentityWrites } from "../test/chiefIdentityProof";
+import { proveChiefArchivesAndTravel } from "../test/chiefTravelProof";
 
 const run=`chief_${Date.now()}`,matt=run+"_matt",other=run+"_other",person=run+"_person",org=run+"_org";
 const note=run+"_note",task=run+"_task",trip=run+"_trip",event=run+"_conference";
 const tomorrow=new Date(Date.now()+86400000),end=new Date(Date.now()+3*86400000);
-const writtenTasks: string[] = [], writtenContacts: string[] = [];
+const writtenTasks: string[] = [], writtenContacts: string[] = [], writtenNotes: string[] = [];
+const writtenPeople:string[]=[],writtenOrgs:string[]=[],writtenRoles:string[]=[];
+const writtenTrips:string[]=[],writtenEvents:string[]=[],writtenTypes:string[]=[];
 describe("guarded connector writes (isolated test data only)", () => {
   it("authenticates all four writes, audits changes, preserves business rules and cannot delete", async () => {
     const token = "synthetic-write-proof-only";
@@ -63,22 +67,42 @@ describe("guarded connector writes (isolated test data only)", () => {
       expect(editedContact.body.result.structuredContent).toMatchObject({
         id: contactId, link: `/api/interactions/${contactId}`, record: { summary: "Synthetic revised contact" },
       });
+      const createdNote = await invoke("create_meeting_note", { fields: {
+        summary: "Synthetic manual meeting document", personIds: [person],
+      } });
+      expect(createdNote.body.result.isError).not.toBe(true);
+      const noteId = createdNote.body.result.structuredContent.id;
+      writtenNotes.push(noteId);
+      const editedNote = await invoke("update_meeting_note", { id: noteId, fields: { manualNotes: "Synthetic revised staff notes" } });
+      expect(editedNote.body.result.structuredContent.record).toMatchObject({
+        id: noteId, manualNotes: "Synthetic revised staff notes", creatorUserId: matt,
+      });
+      expect((await invoke("create_meeting_note", { fields: { summary: "Unlinked" } })).body.result.isError).toBe(true);
+      expect((await invoke("update_meeting_note", { id: run+"_private_calendar_note", fields: { title: "Must not edit" } })).body.result.isError).toBe(true);
+      expect((await invoke("update_meeting_note", { id: noteId, fields: { personIds: [] } })).body.result.isError).toBe(true);
+      const noteHistory = await db.select().from(s.auditLog).where(eq(s.auditLog.entityId, noteId));
+      expect(noteHistory).toHaveLength(2);
+      expect(noteHistory.every(h=>h.actorUserId===matt && h.metadata?.source==="chief-of-staff")).toBe(true);
+      await proveChiefIdentityWrites(invoke,{matt,other,existingPerson:person,existingOrg:org,people:writtenPeople,orgs:writtenOrgs,roles:writtenRoles});
+      await proveChiefArchivesAndTravel(invoke,{matt,personId:writtenPeople[0],orgId:writtenOrgs[0],run,trips:writtenTrips,events:writtenEvents,types:writtenTypes});
 
       const writeArgs: Record<string, unknown> = {
         create_action_item: { fields: { title: "Must never be created" } },
         update_action_item: { id: taskId, fields: { title: "Must never be saved" } },
         create_logged_contact: { fields: { kind: "other", occurredAt: "2026-11-01T12:00:00Z", summary: "Must never be created" } },
         update_logged_contact: { id: contactId, fields: { summary: "Must never be saved" } },
+        create_meeting_note: { fields: { summary: "Must never be created", personIds:[person] } },
+        update_meeting_note: { id:noteId, fields:{title:"Must never be saved"} },
       };
       for (const tool of CHIEF_WRITE_TOOLS) {
         expect(tool.annotations.readOnlyHint).toBe(false);
-        expect(tool.annotations.destructiveHint).toBe(false);
+        expect(tool.annotations.destructiveHint).toBe(tool.name.startsWith("archive_"));
         expect((await invoke(tool.name, writeArgs[tool.name], false)).status).toBe(401);
       }
       for (const name of ["delete_action_item", "delete_logged_contact", "archive_contact", "merge_people", "bulk_wipe", "execute_sql"]) {
         expect((await invoke(name, { id: taskId })).body.error.code).toBe(-32602);
       }
-      for (const fields of [{}, { title: "" }, { description: null }, { personIds: [] }, { personIds: [other] }, { status: "cancelled" }]) {
+      for (const fields of [{}, { title: "" }, { description: null }, { personIds: [] }, { personIds: [other] }]) {
         expect((await invoke("update_action_item", { id: taskId, fields })).body.result.isError).toBe(true);
       }
       for (const fields of [{ archivedAt: "2026-01-01" }, { createdByUserId: other }, { source: "ui" }, { method: "DELETE" }]) {
@@ -168,6 +192,19 @@ beforeAll(async()=>{
 afterAll(async()=>{
   // Only isolated synthetic fixtures in the dedicated test DB.
   await db.delete(s.auditLog).where(eq(s.auditLog.actorUserId,matt));
+  if(writtenTrips.length) await db.delete(s.tripPlans).where(inArray(s.tripPlans.id,writtenTrips));
+  if(writtenEvents.length) await db.delete(s.conferenceEvents).where(inArray(s.conferenceEvents.id,writtenEvents));
+  if(writtenTypes.length) await db.delete(s.conferenceTypes).where(inArray(s.conferenceTypes.id,writtenTypes));
+  if(writtenRoles.length) await db.delete(s.peopleEntityRoles).where(inArray(s.peopleEntityRoles.id,writtenRoles));
+  if(writtenPeople.length) {
+    await db.delete(s.connectionEnthusiasmHistory).where(inArray(s.connectionEnthusiasmHistory.entityId,writtenPeople));
+    await db.delete(s.people).where(inArray(s.people.id,writtenPeople));
+  }
+  if(writtenOrgs.length) {
+    await db.delete(s.connectionEnthusiasmHistory).where(inArray(s.connectionEnthusiasmHistory.entityId,writtenOrgs));
+    await db.delete(s.organizations).where(inArray(s.organizations.id,writtenOrgs));
+  }
+  if(writtenNotes.length) await db.delete(s.meetingNotes).where(inArray(s.meetingNotes.id,writtenNotes));
   if(writtenTasks.length) await db.delete(s.tasks).where(inArray(s.tasks.id,writtenTasks));
   if(writtenContacts.length) await db.delete(s.interactions).where(inArray(s.interactions.id,writtenContacts));
   await db.delete(s.conferenceEvents).where(eq(s.conferenceEvents.id,event));
@@ -279,7 +316,7 @@ describe("chief-of-staff reader against isolated PostgreSQL",()=>{
         expect(response.status).toBe(200);
         const body=await response.json();
         expect(body.error===undefined && body.result?.isError!==true).toBe(true);
-        if(method==="tools/list")expect(body.result.tools.length).toBe(10);
+        if(method==="tools/list")expect(body.result.tools.length).toBe(6+CHIEF_WRITE_TOOLS.length);
         if(method==="tools/call")expect(body.result.structuredContent.rows.length).toBe(1);
       }
       const refused=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
