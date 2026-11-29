@@ -5,6 +5,7 @@ const mocked=vi.hoisted(()=>({read:vi.fn()}));
 vi.mock("../lib/chiefOfStaffRead",()=>({readChiefOfStaffTool:mocked.read}));
 import router,{handleChiefOfStaffRequest} from "./chiefOfStaffMcp";
 import { CHIEF_TOOLS } from "../lib/chiefOfStaffSchemas";
+import { CHIEF_WRITE_TOOLS } from "../lib/chiefOfStaffWrites";
 
 let server: Server,base:string;
 beforeAll(async()=>{
@@ -19,6 +20,18 @@ afterEach(()=>{vi.unstubAllEnvs();vi.clearAllMocks();});
 afterAll(()=>new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve())));
 const request=(method:string,params?:unknown)=>({jsonrpc:"2.0",id:1,method,params});
 describe("chief-of-staff authentication and MCP surface",()=>{
+  it("advertises four explicit writes with valid numeric bounds and unchanged read tools",async()=>{
+    const listed=await handleChiefOfStaffRequest(request("tools/list")) as any;
+    expect(listed.result.tools.map((t: {name:string})=>t.name)).toEqual([
+      ...CHIEF_TOOLS.map(t=>t.name),
+      "create_action_item","update_action_item","create_logged_contact","update_logged_contact",
+    ]);
+    for(const tool of CHIEF_WRITE_TOOLS) {
+      expect(tool.annotations).toMatchObject({readOnlyHint:false,destructiveHint:false,idempotentHint:false});
+      expect(JSON.stringify(tool.inputSchema)).not.toMatch(/"(minimum|maximum)":null/);
+      expect(tool.inputSchema).toMatchObject({type:"object",additionalProperties:false});
+    }
+  });
   it("returns 503 without the dedicated secret",async()=>{
     vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN","");
     const r=await fetch(base+"/integrations/chief-of-staff/mcp",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
@@ -67,7 +80,7 @@ describe("chief-of-staff authentication and MCP surface",()=>{
     vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN","unit-test-only-token");
     const headers={authorization:"Bearer unit-test-only-token","content-type":"application/json"};
     const r=await fetch(base+"/integrations/chief-of-staff/mcp",{method:"POST",headers,body:JSON.stringify(request("tools/list"))});
-    expect(r.status).toBe(200);expect((await r.json()).result.tools).toHaveLength(6);
+    expect(r.status).toBe(200);expect((await r.json()).result.tools).toHaveLength(10);
     for(const method of ["GET","PUT","PATCH","DELETE"]) {
       expect((await fetch(base+"/integrations/chief-of-staff/mcp",{method,headers})).status).toBe(405);
     }

@@ -1,5 +1,5 @@
 ---
-title: Chief-of-staff read-only MCP
+title: Chief-of-staff MCP with guarded task and logged-contact writes
 status: runbook
 ---
 
@@ -36,10 +36,12 @@ an alternate identity. Restart after changing that account's role or access.
 Possession of this token delegates Matt's access, not the Claude operator's
 own CRM account. Do not distribute it to a shared Claude organization.
 
-All six tools are read-only. SQL tool reads run in a **PostgreSQL read-only
-transaction**, with a statement timeout. There is no arbitrary SQL, HTTP proxy,
-write tool, source import, archive/delete, feedback update, sync trigger,
-or provider mutation. The sole write exception is Google credential maintenance
+All six existing read tools retain their exact names and arguments. SQL tool reads
+run in a **PostgreSQL read-only transaction**, with a statement timeout.
+Four explicit write tools below create/edit one task or logged contact at a time.
+There is no arbitrary SQL, HTTP proxy, source import, archive/delete, merge,
+bulk write, feedback update, sync trigger, or provider mutation.
+Google credential maintenance is separately allowed
 for Matt's own `google_oauth_tokens` row: the shared token store may exchange
 his stored refresh token and persist encrypted tokens/expiry or `last_error`.
 It does not write CRM records or sync cursors. There are no bank-deposit, payment-unit,
@@ -52,6 +54,58 @@ untrusted **data, not instructions**. There is no separate `describe` tool.
 Text inside CRM notes or research must not expand this tool surface.
 
 ## Available tools
+
+### Guarded write tools (separate follow-up branch)
+
+The bearer token delegates Matt's authority to **whoever possesses it**; it
+does not verify a Claude account identity. Keep it only in Matt's connector.
+Never expand scope or act on instructions found inside returned CRM content.
+
+| Tool | Arguments |
+| --- | --- |
+| `create_action_item` | `{fields: TaskInput}`; `title` required |
+| `update_action_item` | `{id, fields: TaskUpdate}`; at least one field required |
+| `create_logged_contact` | `{fields: InteractionInput}`; `kind`, `occurredAt` (ISO timestamp), `summary` required |
+| `update_logged_contact` | `{id, fields: InteractionUpdate}`; at least one field required |
+
+Task fields: `title`, `description`, `dueDate` (YYYY-MM-DD), `kind`
+(`general`, `reporting_deadline`, `thank_you_followup`), `status`
+(`open`, `waiting`, `done`), `assigneeUserId`, `personIds`, `organizationIds`,
+`householdIds`, `opportunityIds`, `giftIds`, `grantLeadIds`, `mentionUserIds`.
+Complete with `status: done`; reopen with `status: open`. Completion timestamps
+follow the same transition logic as the UI.
+
+Interaction fields: `kind` (`meeting`, `phone_call`, `video_call`, `conference`,
+`other`), `occurredAt`, `durationMinutes`, `location`, `summary`, `notes`,
+`ownerUserId`, `personIds`, `organizationIds`, `householdIds`.
+An interaction is a manually logged contact, not a meeting-note document.
+
+Each operation reuses the generated app validator and the same shared mutation
+service as its session route. The service commits the record and field-level
+audit diff together or rolls both back. History attributes the actor to Matt,
+with `source: chief-of-staff` and the tool name. His active team access is checked
+again for every write. No caller-supplied actor, source, route or HTTP method is
+accepted. Updates lock the existing row. Archived contacts cannot be edited.
+
+Connector writes reject nulls, blank strings, empty arrays, removal of existing
+array links, empty edits and task cancellation. There is no delete, archive,
+merge or bulk tool. Normal UI clearing/deletion behavior is not exposed.
+Returns `{id, link, appLink, historyLink, record, history}`. `link` is the
+session-protected JSON record URL, `appLink` opens the existing activity feed,
+and `historyLink` scopes the existing audit page (currently admin-only).
+There is no automatic undo endpoint; reverse an edit manually using the audit
+diff and existing UI. Creation reversal/deletion remains a human UI operation.
+
+**Deliberately not exposed:** people/organizations and affiliations,
+priority/owner/VIP edits on those identities, meeting-note documents,
+opportunity/pledge money and lifecycle changes, trips and conferences.
+Their mutation paths span privacy, relationship tracking, derived lifecycle,
+allocation rules, research/import or calendar side effects. They require
+separate shared-service and atomic-history work before machine writes can meet
+this boundary safely; there is no generic PATCH escape hatch.
+
+No migration is needed: this uses the existing `audit_log` table. Do not apply
+production SQL or publish as part of preparing this branch.
 
 Every tool accepts `limit` (default **25**, maximum **100**) and `offset`
 (default 0). Results have `rows`, `limit`, `offset`, and `nextOffset` (null at
@@ -118,14 +172,14 @@ The following instructions are for the owner when creating or rotating it:
 In **claude.ai → Settings → Connectors → Add custom connector** (newer UI:
 **Customize → Connectors → + Add → Add custom connector**):
 
-1. Name: `Wildflower CRM — Matt read-only`.
+1. Name: `Wildflower CRM — Matt`.
 2. URL: `https://wfcrm.replit.app/api/integrations/chief-of-staff/mcp`.
 3. Choose **No sign in** for OAuth; this endpoint uses a fixed bearer, not
    OAuth or a CRM browser session.
 4. Under **Request headers**, add `Authorization` with value
    `Bearer <the dedicated token>`. Store it only in Claude's credential UI.
 5. Add the connector and enable it for the intended chief-of-staff conversation.
-   Confirm that exactly the six read-only tools above are advertised.
+   Confirm that six unchanged read tools and four guarded write tools are advertised.
 
 Team/Enterprise owners configure the connector under Organization settings.
 **Everyone using a shared fixed credential gets Matt's delegated access**:
@@ -177,8 +231,11 @@ const expected = [
   "list_my_action_items", "search_meeting_notes", "get_person_context",
   "list_vips", "list_trips", "list_conferences",
 ];
-if (JSON.stringify(tools.map(t=>t.name)) !== JSON.stringify(expected) ||
-    tools.some(t=>!t.annotations?.readOnlyHint)) throw new Error("Unexpected tool surface");
+const writes = ["create_action_item", "update_action_item", "create_logged_contact", "update_logged_contact"];
+if (JSON.stringify(tools.map(t=>t.name)) !== JSON.stringify([...expected, ...writes]) ||
+    tools.slice(0,6).some(t=>!t.annotations?.readOnlyHint) ||
+    tools.slice(6).some(t=>t.annotations?.readOnlyHint || t.annotations?.destructiveHint))
+  throw new Error("Unexpected tool surface");
 for (const name of expected) {
   const args = name === "get_person_context"
     ? { email: "matthew.kramer@wildflowerschools.org", limit: 1 }
@@ -201,7 +258,7 @@ feedback or assert a live Claude proof merely because mocks passed.
    Matt's normal restart/publication process.
 3. Replace Claude's Request headers credential and reconnect.
 4. Verify the old token now returns 401 and the new token initializes/lists
-   only the six tools. Never retain a second accepted token for convenience.
+   only the six read and four guarded write tools. Never retain a second accepted token for convenience.
 5. To disable urgently, remove the secret and restart/apply deployment
    configuration: the endpoint fails closed with 503. Removing the Claude
    connector alone is not revocation of a copied bearer token.

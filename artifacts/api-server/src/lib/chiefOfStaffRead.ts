@@ -15,7 +15,7 @@ type Row = Record<string, unknown>;
 type Reader = (query: SQL) => Promise<Row[]>;
 let viewerPromise: Promise<ChiefViewer> | undefined;
 
-async function resolveViewer(): Promise<ChiefViewer> {
+export async function resolveViewer(): Promise<ChiefViewer> {
   viewerPromise ??= db.execute(sql`
     SELECT id, email, role::text FROM users
     WHERE lower(email) = ${CHIEF_EMAIL} AND archived_at IS NULL

@@ -59,7 +59,7 @@ describe("chief-of-staff registration before session guards", () => {
       const body = await response.json();
       expect(body.error).toBeUndefined();
       expect(body.result.isError).not.toBe(true);
-      if (method === "tools/list") expect(body.result.tools).toHaveLength(6);
+      if (method === "tools/list") expect(body.result.tools).toHaveLength(10);
       if (method === "tools/call") expect(body.result.structuredContent).toEqual(data);
     }
     expect(reads.tool).toHaveBeenCalledExactlyOnceWith("list_my_action_items", {

@@ -35,8 +35,8 @@ type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 /**
- * Stateless Streamable HTTP MCP, protocol 2025-06-18, authenticated by CHIEF_OF_STAFF_MCP_AUTH_TOKEN rather than a user session. Envelope and params extensions such as _meta are ignored; omitted arguments means an empty object. Unknown tool argument keys are rejected. CRM access is read-only; only Matt's own Google credentials may be refreshed.
- * @summary Read-only MCP tools delegated to Matt's CRM team-member identity.
+ * Stateless Streamable HTTP MCP, protocol 2025-06-18, authenticated by CHIEF_OF_STAFF_MCP_AUTH_TOKEN rather than a user session. Envelope and params extensions such as _meta are ignored; omitted arguments means an empty object. Unknown tool argument keys are rejected. CRM access includes six unchanged read tools and four allowlisted task/logged-contact write tools. Writes reuse app mutation services and atomically record Matt and chief-of-staff connector attribution in audit history. No delete, archive, merge, bulk write, arbitrary route or SQL tools. Google credential maintenance remains scoped to Matt's own grant.
+ * @summary Bounded MCP reads and non-destructive task/contact writes delegated to Matt.
  */
 export const getChiefOfStaffMcpUrl = () => {
   return `/api/integrations/chief-of-staff/mcp`;
@@ -99,7 +99,7 @@ export type ChiefOfStaffMcpMutationBody = BodyType<McpJsonRpcRequest>;
 export type ChiefOfStaffMcpMutationError = ErrorType<void>;
 
 /**
- * @summary Read-only MCP tools delegated to Matt's CRM team-member identity.
+ * @summary Bounded MCP reads and non-destructive task/contact writes delegated to Matt.
  */
 export const useChiefOfStaffMcp = <
   TError = ErrorType<void>,

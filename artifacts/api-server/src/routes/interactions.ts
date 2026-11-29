@@ -10,7 +10,6 @@ import {
 import { requireAuth } from "../middlewares/requireAuth";
 import {
   asyncHandler,
-  newId,
   normalizeArrayQuery,
   notFound,
   paramId,
@@ -20,6 +19,7 @@ import {
   splitBlank,
 } from "../lib/helpers";
 import { organizationActivityArrayScope } from "../lib/organizationActivityScope";
+import { ActivityMutationError, saveActivityInteraction } from "../lib/activityMutations";
 
 const router: IRouter = Router();
 router.use(requireAuth);
@@ -107,14 +107,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const body = parseOrBadRequest(CreateInteractionBody, req.body, res);
     if (!body) return;
-    const [row] = await db
-      .insert(interactions)
-      .values({
-        id: newId(),
-        ...body,
-        occurredAt: new Date(body.occurredAt),
-      })
-      .returning();
+    const row = await saveActivityInteraction(req, body);
     res.status(201).json(row);
   }),
 );
@@ -124,20 +117,12 @@ router.patch(
   asyncHandler(async (req, res) => {
     const body = parseOrBadRequest(UpdateInteractionBody, req.body, res);
     if (!body) return;
-    const { occurredAt, ...rest } = body;
-    const [row] = await db
-      .update(interactions)
-      .set({
-        ...rest,
-        ...(occurredAt !== undefined
-          ? { occurredAt: new Date(occurredAt) }
-          : {}),
-        updatedAt: new Date(),
-      })
-      .where(eq(interactions.id, paramId(req)))
-      .returning();
-    if (!row) return notFound(res, "interaction");
-    res.json(row);
+    try {
+      res.json(await saveActivityInteraction(req, body, paramId(req)));
+    } catch (error) {
+      if (!(error instanceof ActivityMutationError)) throw error;
+      res.status(error.status).json({ error: error.message });
+    }
   }),
 );
 
