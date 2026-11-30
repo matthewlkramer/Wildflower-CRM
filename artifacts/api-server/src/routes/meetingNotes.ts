@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import {
   calendarEvents,
@@ -39,6 +39,9 @@ import { hasUsableMeetingSummary, mergeTranscriptActionItems, staffMeetingAction
 import { meetingRelationshipContext, savedMeetingSource } from "../lib/meetingAnalysis";
 import { organizationActivityArrayScope } from "../lib/organizationActivityScope";
 import { ObjectStorageService } from "../lib/objectStorage";
+import { ActivityMutationError, auditActivityMutation, guardConnectorEdit, requireMutationActor, requireVisibleReferences, type MutationOrigin } from "../lib/activityMutations";
+import { noteVisible } from "../lib/chiefOfStaffRead";
+import { activityCommandResponse } from "../lib/chiefCommand";
 import {
   draftMeetingFollowUp,
   cleanDictatedMeetingNotes,
@@ -161,13 +164,13 @@ router.get(
   }),
 );
 
-router.post(
-  "/meeting-notes",
-  asyncHandler(async (req, res) => {
+/** JSON-only domain command shared by the UI route and the bounded MCP adapter. */
+export async function createMeetingNoteCommand(req: Request, res: Response, origin: MutationOrigin = "ui") {
     const body = parseOrBadRequest(CreateMeetingNoteBodyRefined, req.body, res);
     if (!body) return;
     const user = getAppUser(req);
     if (!user) return notFound(res, "user");
+    if (origin === "chief-of-staff") guardConnectorEdit(body);
 
     if (body.calendarEventId) {
       const event = await db
@@ -273,8 +276,26 @@ router.post(
           actionItems: [] as MeetingActionItem[],
         };
 
-    const [row] = await db
-      .insert(meetingNotes)
+    const row = await db.transaction(async tx => {
+      await requireMutationActor(tx, req, origin);
+      if(origin==="chief-of-staff") await requireVisibleReferences(tx,req,body);
+      // The event identity check and insert must share the same serialization
+      // boundary, including notes anchored to different copies of one event.
+      if (body.calendarEventId) {
+        const [event] = await tx.select().from(calendarEvents).where(and(
+          eq(calendarEvents.id, body.calendarEventId),
+          or(eq(calendarEvents.isPrivate, false), eq(calendarEvents.calendarUserId, user.id)),
+        ));
+        if (!event) throw new ActivityMutationError(400, "Linked calendar event is unavailable.");
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${event.gcalEventId.trim() || event.id}))`);
+        const linked = await tx.select({ id: meetingNotes.id }).from(meetingNotes).innerJoin(
+          calendarEvents, eq(calendarEvents.id, meetingNotes.calendarEventId),
+        ).where(event.gcalEventId.trim()
+          ? sql`NULLIF(BTRIM(${calendarEvents.gcalEventId}), '') = ${event.gcalEventId.trim()}`
+          : eq(calendarEvents.id, event.id));
+        if (linked.length) throw new ActivityMutationError(409, "A note is already linked to this meeting.");
+      }
+      const [created] = await tx.insert(meetingNotes)
       .values({
         id: newId(),
         title: body.title ?? null,
@@ -301,13 +322,14 @@ router.post(
         calendarEventId: body.calendarEventId ?? null,
       })
       .returning();
+      await auditActivityMutation(tx, req, origin, "meeting_note", undefined, created);
+      return created;
+    });
     res.status(201).json(meetingNoteResponse(row));
-  }),
-);
+}
+router.post("/meeting-notes", asyncHandler((req, res) => activityCommandResponse(res, () => createMeetingNoteCommand(req, res))));
 
-router.patch(
-  "/meeting-notes/:id",
-  asyncHandler(async (req, res) => {
+export async function updateMeetingNoteCommand(req: Request, res: Response, origin: MutationOrigin = "ui") {
     const body = parseOrBadRequest(UpdateMeetingNoteBody, req.body, res);
     if (!body) return;
     const current = await db
@@ -317,6 +339,13 @@ router.patch(
       .then((r) => r[0]);
     if (!current) return notFound(res, "meeting note");
     const { note: existing, version } = current;
+    if (origin === "chief-of-staff") {
+      guardConnectorEdit(body, existing);
+      const viewer = getAppUser(req)!;
+      const visible = await db.execute(sql`SELECT m.id FROM meeting_notes m
+        WHERE m.id=${existing.id} AND ${noteVisible("m", viewer)}`);
+      if (!visible.rows.length) throw new ActivityMutationError(404, "Meeting note not found.");
+    }
     // Merge-then-validate so a partial PATCH cannot remove the last anchor.
     const merged = {
       personIds: body.personIds ?? existing.personIds,
@@ -417,26 +446,30 @@ router.patch(
       body.organizationIds !== undefined ||
       body.householdIds !== undefined
     ) {
-      patch.personId = null;
-      patch.organizationId = null;
-      patch.householdId = null;
+      // Array links are authoritative; do not revive migration-only scalars.
     }
-    const [row] = await db
-      .update(meetingNotes)
+    const row = await db.transaction(async tx => {
+      await requireMutationActor(tx, req, origin);
+      if(origin==="chief-of-staff") await requireVisibleReferences(tx,req,body);
+      const [updated] = await tx.update(meetingNotes)
       .set(patch)
       .where(and(
         eq(meetingNotes.id, existing.id),
-        updatingSources ? sql`${meetingNotes}."xmin"::text = ${version}` : undefined,
+        sql`${meetingNotes}."xmin"::text = ${version}`,
       ))
       .returning();
+      if (!updated) throw new ActivityMutationError(409, "The meeting note changed. Reload before saving.");
+      await auditActivityMutation(tx, req, origin, "meeting_note", existing, updated);
+      return updated;
+    });
     if (!row) {
       if (!updatingSources) return notFound(res, "meeting note");
       res.status(409).json({ error: "conflict", message: "The meeting note changed. Reload it before saving." });
       return;
     }
     res.json(meetingNoteResponse(row));
-  }),
-);
+}
+router.patch("/meeting-notes/:id", asyncHandler((req, res) => activityCommandResponse(res, () => updateMeetingNoteCommand(req, res))));
 
 router.delete(
   "/meeting-notes/:id",

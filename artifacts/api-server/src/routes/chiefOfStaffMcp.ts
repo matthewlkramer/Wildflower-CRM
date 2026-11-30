@@ -4,6 +4,8 @@ import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { CHIEF_INSTRUCTIONS, CHIEF_TOOLS, chiefOfStaffSchemas, type ChiefToolName } from "../lib/chiefOfStaffSchemas";
 import { readChiefOfStaffTool } from "../lib/chiefOfStaffRead";
+import { CHIEF_WRITE_TOOLS, chiefWriteSchemas, writeChiefOfStaffTool, type ChiefWriteName } from "../lib/chiefOfStaffWrites";
+import { ActivityMutationError } from "../lib/activityMutations";
 
 export const CHIEF_MCP_PATH = "/integrations/chief-of-staff/mcp";
 const protocol = "2025-06-18";
@@ -40,17 +42,31 @@ export async function handleChiefOfStaffRequest(body: unknown) {
   if (request.id === undefined) return null;
   if (request.method === "initialize") return result({
     protocolVersion: protocol, capabilities: { tools: { listChanged: false } },
-    serverInfo: { name: "wfcrm-chief-of-staff", version: "1.0.0" },
+    serverInfo: { name: "wfcrm-chief-of-staff", version: "1.1.0" },
     instructions: CHIEF_INSTRUCTIONS,
   });
   if (request.method === "ping") return result({});
-  if (request.method === "tools/list") return result({ tools: CHIEF_TOOLS });
+  if (request.method === "tools/list") return result({ tools: [...CHIEF_TOOLS, ...CHIEF_WRITE_TOOLS] });
   if (request.method !== "tools/call") return error(-32601, "Method not found");
   // MCP clients can attach request metadata (e.g. _meta.progressToken).
   // Ignore envelope extensions, not keys in the actual tool arguments.
   const params = z.object({ name: z.string(), arguments: z.unknown().optional() }).strip().safeParse(request.params);
-  if (!params.success || !Object.hasOwn(chiefOfStaffSchemas, params.data.name)) {
+  if (!params.success || (!Object.hasOwn(chiefOfStaffSchemas, params.data.name) &&
+    !Object.hasOwn(chiefWriteSchemas, params.data.name))) {
     return error(-32602, "Unknown tool or invalid parameters");
+  }
+  if (Object.hasOwn(chiefWriteSchemas, params.data.name)) {
+    const name = params.data.name as ChiefWriteName;
+    const args = chiefWriteSchemas[name].safeParse(params.data.arguments ?? {});
+    if (!args.success) return error(-32602, "Tool arguments failed validation");
+    try {
+      const data = await writeChiefOfStaffTool(name, args.data);
+      return result({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
+    } catch (err) {
+      return result({ isError: true, content: [{ type: "text", text:
+        err instanceof ActivityMutationError ? err.message : "Write could not be confirmed. Check CRM history before retrying.",
+      }] });
+    }
   }
   const name = params.data.name as ChiefToolName;
   const args = chiefOfStaffSchemas[name].safeParse(

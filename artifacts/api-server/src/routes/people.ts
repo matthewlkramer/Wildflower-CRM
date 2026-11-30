@@ -61,7 +61,9 @@ import {
   peopleEntityRolesQuery,
   maskPeopleEntityRoles,
 } from "../lib/peopleRolesSelect";
-import { ANON_LABEL, getViewer, maskName, type Viewer } from "../lib/identityVisibility";
+import { ANON_LABEL, canSeeIdentity, getViewer, maskName, type Viewer } from "../lib/identityVisibility";
+import { ActivityMutationError, auditActivityMutation, guardConnectorEdit, requireMutationActor, requireVisibleReferences, type MutationOrigin } from "../lib/activityMutations";
+import { activityCommandResponse } from "../lib/chiefCommand";
 import { isFlaggedForResearch } from "../lib/flaggedForResearch";
 import { csvFilename, csvLine } from "../lib/csvExport";
 import {
@@ -742,9 +744,7 @@ router.post(
   }),
 );
 
-router.post(
-  "/people",
-  asyncHandler(async (req, res) => {
+export async function createPersonCommand(req: Request, res: Response, origin: MutationOrigin = "ui") {
     if (
       typeof req.body?.newsletter === "boolean" &&
       getAppUser(req)?.role === "read_only"
@@ -764,6 +764,10 @@ router.post(
     }
     const body = parseOrBadRequest(CreatePersonBody, req.body, res);
     if (!body) return;
+    if (origin === "chief-of-staff") {
+      guardConnectorEdit(body);
+      if (![body.firstName, body.lastName, body.fullName].some(v => v?.trim())) throw new ActivityMutationError(400, "A person name is required.");
+    }
     if (
       body.primaryHouseholdId &&
       !(await primaryHouseholdIsAvailable(body.primaryHouseholdId))
@@ -776,6 +780,8 @@ router.post(
     }
     const { newsletter, ...personFields } = body;
     const row = await db.transaction(async (tx) => {
+      await requireMutationActor(tx, req, origin);
+      if(origin==="chief-of-staff") await requireVisibleReferences(tx,req,body);
       const [created] = await tx
         .insert(people)
         .values({ id: newId(), ...personFields })
@@ -790,30 +796,25 @@ router.post(
           evidence: "Staff selected this person for the newsletter audience.",
           recordedByUserId: getAppUser(req)?.id ?? null,
         });
-      return tx
+      const row = await tx
         .select()
         .from(people)
         .where(eq(people.id, created.id))
         .then((r) => r[0]);
+      if (origin === "chief-of-staff" && row && !canSeeIdentity(row, getViewer(req))) throw new ActivityMutationError(403, "This change would hide the identity from Matt.");
+      if (row) await auditActivityMutation(tx, req, origin, "person", undefined, row);
+      return row;
     });
     if (row) {
-      await auditCreate(
-        req,
-        "person",
-        row.id,
-        `Created person ${[row.firstName, row.lastName].filter(Boolean).join(" ").trim()}`.trimEnd(),
-      );
       // Push newsletter membership to Flodesk (fire-and-forget; safe + no-op
       // when Flodesk isn't configured or the person has no usable email).
       syncPersonToFlodeskInBackground(row.id);
     }
     res.status(201).json(row);
-  }),
-);
+}
+router.post("/people", asyncHandler((req, res) => activityCommandResponse(res, () => createPersonCommand(req, res))));
 
-router.patch(
-  "/people/:id",
-  asyncHandler(async (req, res) => {
+export async function updatePersonCommand(req: Request, res: Response, origin: MutationOrigin = "ui") {
     if (
       typeof req.body?.newsletter === "boolean" &&
       getAppUser(req)?.role === "read_only"
@@ -847,16 +848,20 @@ router.patch(
 
     // Full before-row for the audit diff (also reused for the connection/
     // enthusiasm change history below).
-    const [auditBefore] = await db
-      .select()
-      .from(people)
-      .where(eq(people.id, id));
     const trackingFields = ["connectionStatus", "enthusiasm"] as const;
     const needsTracking = trackingFields.some((f) => f in body);
-    const before = needsTracking ? auditBefore : undefined;
 
     const { newsletter, ...personFields } = body;
     const row = await db.transaction(async (tx) => {
+      await requireMutationActor(tx, req, origin);
+      if(origin==="chief-of-staff") await requireVisibleReferences(tx,req,body);
+      const [auditBefore] = await tx.select().from(people).where(eq(people.id,id)).for("update");
+      if (origin === "chief-of-staff") {
+        if (!auditBefore || auditBefore.archivedAt || !canSeeIdentity(auditBefore,getViewer(req))) throw new ActivityMutationError(404,"Person not found.");
+        guardConnectorEdit(body,auditBefore);
+        if (!canSeeIdentity({...auditBefore,...body},getViewer(req))) throw new ActivityMutationError(403,"This change would hide the identity from Matt.");
+      }
+      const before = needsTracking ? auditBefore : undefined;
       const [updated] = await tx
         .update(people)
         .set({ ...personFields, updatedAt: new Date() })
@@ -875,13 +880,12 @@ router.patch(
             : "Staff removed this person from the newsletter audience; this is not a donor opt-out.",
           recordedByUserId: getAppUser(req)?.id ?? null,
         });
-      return tx
+      const row = await tx
         .select()
         .from(people)
         .where(eq(people.id, id))
         .then((r) => r[0]);
-    });
-    if (!row) return notFound(res, "person");
+      if (!row) return undefined;
 
     // Write history entries for any tracked fields that actually changed.
     if (before !== undefined) {
@@ -914,25 +918,20 @@ router.patch(
           });
         }
         if (entries.length > 0) {
-          await db.insert(connectionEnthusiasmHistory).values(entries);
+          await tx.insert(connectionEnthusiasmHistory).values(entries);
         }
       }
     }
 
-    await auditUpdate(
-      req,
-      "person",
-      row.id,
-      auditBefore as Record<string, unknown> | undefined,
-      row as Record<string, unknown>,
-      Object.keys(body),
-      `Updated person ${[row.firstName, row.lastName].filter(Boolean).join(" ")}`.trimEnd(),
-    );
+      await auditActivityMutation(tx, req, origin, "person", auditBefore, row);
+      return row;
+    });
+    if (!row) return notFound(res, "person");
 
     // Propagate newsletter/unsubscribe changes out to Flodesk (fire-and-forget).
     syncPersonToFlodeskInBackground(row.id);
     res.json(row);
-  }),
-);
+}
+router.patch("/people/:id", asyncHandler((req, res) => activityCommandResponse(res, () => updatePersonCommand(req, res))));
 
 export default router;

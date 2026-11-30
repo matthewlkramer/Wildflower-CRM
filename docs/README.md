@@ -77,7 +77,7 @@ unverified and confirm against code before relying on it.
 ## Other canonical documents
 
 - [`integrations/chief-of-staff-mcp.md`](integrations/chief-of-staff-mcp.md) —
-  bearer-only, read-only tools delegated to Matt; restoration and release checks.
+  six bearer-only reads and guarded, atomically audited CRM writes delegated to Matt; restoration and release checks.
 
 - [`conference-document-import.md`](conference-document-import.md) - current directory
   upload, identity review, registration evidence, input limits and verification.

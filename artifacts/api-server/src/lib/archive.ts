@@ -4,7 +4,9 @@ import { bulkOperations } from "@workspace/db/schema";
 import { eq, inArray, isNull, type SQL } from "drizzle-orm";
 import { newId, notFound, paramId, parseOrBadRequest } from "./helpers";
 import { getAppUser } from "./appRequest";
-import { recordAudit } from "./audit";
+import { diffChanges, recordAudit } from "./audit";
+import { ActivityMutationError, requireMutationActor, type MutationOrigin } from "./activityMutations";
+import { canSeeIdentity,getViewer } from "./identityVisibility";
 import { freezeMessage, respondFrozen, type FreezeDecision } from "./freezeGuard";
 
 interface ZodLike<T> {
@@ -69,6 +71,8 @@ export function activeOnlyUnlessAdmin(
 }
 
 export interface ArchiveOneConfig {
+  /** Server-owned origin; never accepted from a request body. */
+  origin?: MutationOrigin;
   /** Audit-log / 404 entity name (e.g. "person"). */
   entity: string;
   /** Drizzle table (must have `id`, `archivedAt`, `updatedAt`). */
@@ -114,6 +118,13 @@ export async function archiveOne(
   }
   // Update + audit row commit atomically (mirrors the bulk_operations pattern).
   const row = await db.transaction(async (tx) => {
+    let before:Record<string,unknown>|undefined;
+    if(cfg.origin==="chief-of-staff") {
+      await requireMutationActor(tx,req,cfg.origin);
+      [before]=await tx.select().from(cfg.table).where(eq(cfg.table.id,id)).for("update");
+      if(!before || !canSeeIdentity(before as {anonymous:boolean|null;ownerUserId:string|null},getViewer(req)))
+        throw new ActivityMutationError(404,"Record not found.");
+    }
     const upd = tx
       .update(cfg.table)
       .set({ archivedAt: now, updatedAt: now })
@@ -126,7 +137,8 @@ export async function archiveOne(
       action: "archive",
       entityType: cfg.entity,
       entityId: id,
-      summary: `Archived ${cfg.entity}`,
+      summary: `Archived ${cfg.entity}${cfg.origin==="chief-of-staff"?" through chief-of-staff connector":""}`,
+      ...(cfg.origin==="chief-of-staff"?{changes:diffChanges(before,updated,["archivedAt"]),metadata:{source:cfg.origin,tool:`archive_${cfg.entity}`}}:{}),
     });
     return updated;
   });
@@ -146,7 +158,7 @@ export async function unarchiveOne(
   res: Response,
   cfg: ArchiveOneConfig,
 ): Promise<void> {
-  if (!requireAdmin(req, res)) return;
+  if (cfg.origin!=="chief-of-staff" && !requireAdmin(req, res)) return;
   const now = new Date();
   const id = paramId(req);
   if (cfg.freezeResolver) {
@@ -157,6 +169,13 @@ export async function unarchiveOne(
     }
   }
   const row = await db.transaction(async (tx) => {
+    let before:Record<string,unknown>|undefined;
+    if(cfg.origin==="chief-of-staff") {
+      const user=await requireMutationActor(tx,req,cfg.origin);
+      if(user.role!=="admin") throw new ActivityMutationError(403,"Restoring archived records requires an administrator, as in the CRM.");
+      [before]=await tx.select().from(cfg.table).where(eq(cfg.table.id,id)).for("update");
+      if(!before) throw new ActivityMutationError(404,"Record not found.");
+    }
     const upd = tx
       .update(cfg.table)
       .set({ archivedAt: null, updatedAt: now })
@@ -169,7 +188,8 @@ export async function unarchiveOne(
       action: "unarchive",
       entityType: cfg.entity,
       entityId: id,
-      summary: `Restored ${cfg.entity}`,
+      summary: `Restored ${cfg.entity}${cfg.origin==="chief-of-staff"?" through chief-of-staff connector":""}`,
+      ...(cfg.origin==="chief-of-staff"?{changes:diffChanges(before,updated,["archivedAt"]),metadata:{source:cfg.origin,tool:`restore_${cfg.entity}`}}:{}),
     });
     return updated;
   });

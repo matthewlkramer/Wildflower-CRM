@@ -61,7 +61,9 @@ import {
   peopleEntityRolesQuery,
   maskPeopleEntityRoles,
 } from "../lib/peopleRolesSelect";
-import { getViewer, maskName, type Viewer } from "../lib/identityVisibility";
+import { canSeeIdentity, getViewer, maskName, type Viewer } from "../lib/identityVisibility";
+import { ActivityMutationError, auditActivityMutation, guardConnectorEdit, requireMutationActor, requireVisibleReferences, type MutationOrigin } from "../lib/activityMutations";
+import { activityCommandResponse } from "../lib/chiefCommand";
 import { isFlaggedForResearch } from "../lib/flaggedForResearch";
 import { csvFilename, csvLine } from "../lib/csvExport";
 import {
@@ -672,16 +674,18 @@ router.post(
   }),
 );
 
-router.post(
-  "/organizations",
-  asyncHandler(async (req, res) => {
+export async function createOrganizationCommand(req: Request, res: Response, origin: MutationOrigin = "ui") {
     if (req.body && ("orgEmail" in req.body || "primaryEmail" in req.body)) {
       res.status(400).json({ error: "contact_email_required", message: "Edit organization email addresses in Contact info using the emails endpoints." });
       return;
     }
     const body = parseOrBadRequest(CreateOrganizationBody, req.body, res);
     if (!body) return;
-    const insertedRows = await db
+    if (origin === "chief-of-staff") guardConnectorEdit(body);
+    const insertedRows = await db.transaction(async tx => {
+      await requireMutationActor(tx, req, origin);
+      if(origin==="chief-of-staff") await requireVisibleReferences(tx,req,body);
+      const rows = await tx
       .insert(organizations)
       .values({
         id: newId(),
@@ -696,22 +700,18 @@ router.post(
         }
         throw error;
       });
+      const row = rows?.[0];
+      if (origin === "chief-of-staff" && row && !canSeeIdentity(row,getViewer(req))) throw new ActivityMutationError(403,"This change would hide the identity from Matt.");
+      if (row) await auditActivityMutation(tx, req, origin, "organization", undefined, row);
+      return rows;
+    });
     if (!insertedRows) return;
     const [row] = insertedRows;
-    if (row)
-      await auditCreate(
-        req,
-        "organization",
-        row.id,
-        `Created organization ${row.name}`,
-      );
     res.status(201).json(row);
-  }),
-);
+}
+router.post("/organizations", asyncHandler((req,res)=>activityCommandResponse(res,()=>createOrganizationCommand(req,res))));
 
-router.patch(
-  "/organizations/:id",
-  asyncHandler(async (req, res) => {
+export async function updateOrganizationCommand(req: Request, res: Response, origin: MutationOrigin = "ui") {
     if (req.body && ("orgEmail" in req.body || "primaryEmail" in req.body)) {
       res.status(400).json({ error: "contact_email_required", message: "Edit organization email addresses in Contact info using the emails endpoints." });
       return;
@@ -728,15 +728,20 @@ router.patch(
 
     // Full before-row for the audit diff (also reused for connection/enthusiasm
     // change history below).
-    const [auditBefore] = await db
-      .select()
-      .from(organizations)
-      .where(eq(organizations.id, id));
     const trackingFields = ["connectionStatus", "enthusiasm"] as const;
     const needsTracking = trackingFields.some((f) => f in body);
-    const before = needsTracking ? auditBefore : undefined;
 
-    const updatedRows = await db
+    const row = await db.transaction(async tx => {
+      await requireMutationActor(tx,req,origin);
+      if(origin==="chief-of-staff") await requireVisibleReferences(tx,req,body);
+      const [auditBefore]=await tx.select().from(organizations).where(eq(organizations.id,id)).for("update");
+      if (origin==="chief-of-staff") {
+        if(!auditBefore || auditBefore.archivedAt || !canSeeIdentity(auditBefore,getViewer(req))) throw new ActivityMutationError(404,"Organization not found.");
+        guardConnectorEdit(body,auditBefore);
+        if(!canSeeIdentity({...auditBefore,...body},getViewer(req))) throw new ActivityMutationError(403,"This change would hide the identity from Matt.");
+      }
+      const before=needsTracking?auditBefore:undefined;
+      const updatedRows = await tx
       .update(organizations)
       .set({ ...body, updatedAt: new Date() } as never)
       .where(eq(organizations.id, id))
@@ -748,9 +753,9 @@ router.patch(
         }
         throw error;
       });
-    if (!updatedRows) return;
+    if (!updatedRows) return undefined;
     const [row] = updatedRows;
-    if (!row) return notFound(res, "organization");
+    if (!row) return undefined;
 
     // Write history entries for any tracked fields that actually changed.
     if (before !== undefined) {
@@ -783,22 +788,17 @@ router.patch(
           });
         }
         if (entries.length > 0) {
-          await db.insert(connectionEnthusiasmHistory).values(entries);
+          await tx.insert(connectionEnthusiasmHistory).values(entries);
         }
       }
     }
 
-    await auditUpdate(
-      req,
-      "organization",
-      row.id,
-      auditBefore as Record<string, unknown> | undefined,
-      row as Record<string, unknown>,
-      Object.keys(body),
-      `Updated organization ${row.name}`,
-    );
+      await auditActivityMutation(tx,req,origin,"organization",auditBefore,row);
+      return row;
+    });
+    if(!row) { if(!res.headersSent) notFound(res,"organization"); return; }
     res.json(row);
-  }),
-);
+}
+router.patch("/organizations/:id", asyncHandler((req,res)=>activityCommandResponse(res,()=>updateOrganizationCommand(req,res))));
 
 export default router;

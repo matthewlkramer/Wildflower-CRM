@@ -1,6 +1,8 @@
 import { isBounceSender, parseBounce } from "../lib/intelDetectors";
 import { requireAdmin } from "../lib/archive";
-import { Router, type IRouter, type Response } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
+import { ActivityMutationError,auditActivityMutation,guardConnectorEdit,requireMutationActor,type MutationOrigin } from "../lib/activityMutations";
+import { activityCommandResponse } from "../lib/chiefCommand";
 import { db } from "@workspace/db";
 import {
   addresses,
@@ -227,7 +229,7 @@ async function requestCalendarRefresh(userIds: string[]) {
     .where(inArray(calendarSyncState.calendarUserId, ids));
 }
 
-async function tripValues(body: TripInput, res: Response, current?: TripPlan) {
+async function tripValues(body: TripInput, res: Response, current?: TripPlan, exec: Pick<typeof db,"select"> = db) {
   const travelerUserId = body.travelerUserId ?? current?.travelerUserId;
   const travelStartsAt = body.travelStartsAt
     ? new Date(body.travelStartsAt)
@@ -277,7 +279,7 @@ async function tripValues(body: TripInput, res: Response, current?: TripPlan) {
   ) {
     return badTrip(res, "The meeting window must fall within the trip.");
   }
-  const traveler = await db
+  const traveler = await exec
     .select({ id: users.id })
     .from(users)
     .where(and(eq(users.id, travelerUserId), isNull(users.archivedAt)))
@@ -285,7 +287,7 @@ async function tripValues(body: TripInput, res: Response, current?: TripPlan) {
   if (!traveler) return badTrip(res, "Choose an active team member.");
   const conferenceEventId = mergedText(body.conferenceEventId, current?.conferenceEventId);
   if (conferenceEventId && conferenceEventId !== current?.conferenceEventId) {
-    const [event] = await db.select({ status: conferenceEvents.status })
+    const [event] = await exec.select({ status: conferenceEvents.status })
       .from(conferenceEvents).where(eq(conferenceEvents.id, conferenceEventId));
     if (!event || event.status === "cancelled") {
       return badTrip(res, "Choose an available conference event.");
@@ -294,7 +296,7 @@ async function tripValues(body: TripInput, res: Response, current?: TripPlan) {
 
   const outreachOrganizationId = mergedText(body.outreachOrganizationId, current?.outreachOrganizationId);
   if (outreachOrganizationId && outreachOrganizationId !== current?.outreachOrganizationId) {
-    const [organization] = await db.select({ id: organizations.id }).from(organizations).where(and(
+    const [organization] = await exec.select({ id: organizations.id }).from(organizations).where(and(
       eq(organizations.id, outreachOrganizationId), isNull(organizations.archivedAt), eq(organizations.anonymous, false),
     ));
     if (!organization) return badTrip(res, "Choose an active organization for outreach.");
@@ -933,23 +935,28 @@ router.get(
   }),
 );
 
-router.post(
-  "/trips",
-  asyncHandler(async (req, res) => {
+export async function createTripCommand(req:Request,res:Response,origin:MutationOrigin="ui") {
     const user = canMutate(req, res);
     if (!user) return;
     const body = parseOrBadRequest(CreateTripPlanBody, req.body, res);
     if (!body) return;
-    const values = await tripValues(body, res);
-    if (!values) return;
-    const [row] = await db
+    const row=await db.transaction(async tx=>{
+      await requireMutationActor(tx,req,origin);
+      if(origin==="chief-of-staff") guardConnectorEdit(body);
+      const values = await tripValues(body, res,undefined,tx);
+      if(!values) return undefined;
+      const [row]=await tx
       .insert(tripPlans)
       .values({ id: newId(), createdByUserId: user.id, ...values })
       .returning();
+      await auditActivityMutation(tx,req,origin,"trip",undefined,row);
+      return row;
+    });
+    if(!row) return;
     await requestCalendarRefresh([row.travelerUserId]);
     res.status(201).json(await tripSummary(row, user.id));
-  }),
-);
+}
+router.post("/trips",asyncHandler((req,res)=>activityCommandResponse(res,()=>createTripCommand(req,res))));
 
 router.get(
   "/trips/:id",
@@ -960,57 +967,74 @@ router.get(
   }),
 );
 
-router.patch(
-  "/trips/:id",
-  asyncHandler(async (req, res) => {
+export async function updateTripCommand(req:Request,res:Response,origin:MutationOrigin="ui") {
     const user = canMutate(req, res);
     if (!user) return;
     const body = parseOrBadRequest(UpdateTripPlanBody, req.body, res);
     if (!body) return;
-    const current = await loadTrip(req, paramId(req));
-    if (!current) return notFound(res, "trip");
-    const values = await tripValues(body, res, current);
-    if (!values) return;
-    const [row] = await db
+    const saved=await db.transaction(async tx=>{
+      await requireMutationActor(tx,req,origin);
+      const [current]=await tx.select().from(tripPlans).where(and(eq(tripPlans.id,paramId(req)),tripVisibleFilter(req))).for("update");
+      if(!current || (origin==="chief-of-staff" && current.archivedAt)) throw new ActivityMutationError(404,"Trip not found.");
+      if(origin==="chief-of-staff") guardConnectorEdit(body,current);
+      const values=await tripValues(body,res,current,tx);
+      if(!values) return undefined;
+      const [row] = await tx
       .update(tripPlans)
       .set({ ...values, updatedAt: new Date() })
       .where(eq(tripPlans.id, current.id))
       .returning();
-    await requestCalendarRefresh([current.travelerUserId, row.travelerUserId]);
+      await auditActivityMutation(tx,req,origin,"trip",current,row);
+      return {row,priorTraveler:current.travelerUserId};
+    });
+    if(!saved)return;
+    const {row,priorTraveler}=saved;
+    await requestCalendarRefresh([priorTraveler,row.travelerUserId]);
     res.json(await tripSummary(row, user.id));
-  }),
-);
+}
+router.patch("/trips/:id",asyncHandler((req,res)=>activityCommandResponse(res,()=>updateTripCommand(req,res))));
 
-router.post(
-  "/trips/:id/archive",
-  asyncHandler(async (req, res) => {
+export async function archiveTripCommand(req:Request,res:Response,origin:MutationOrigin="ui") {
     const user = canMutate(req, res);
     if (!user) return;
-    const [row] = await db
+    const row=await db.transaction(async tx=>{
+      await requireMutationActor(tx,req,origin);
+      const [before]=await tx.select().from(tripPlans).where(and(eq(tripPlans.id,paramId(req)),isNull(tripPlans.archivedAt))).for("update");
+      if(!before) return undefined;
+      const [row] = await tx
       .update(tripPlans)
       .set({ archivedAt: new Date(), updatedAt: new Date() })
       .where(and(eq(tripPlans.id, paramId(req)), isNull(tripPlans.archivedAt)))
       .returning();
+      await auditActivityMutation(tx,req,origin,"trip",before,row,"archive");
+      return row;
+    });
     if (!row) return notFound(res, "trip");
     await requestCalendarRefresh([row.travelerUserId]);
     res.json(await tripSummary(row, user.id));
-  }),
-);
+}
+router.post("/trips/:id/archive",asyncHandler((req,res)=>activityCommandResponse(res,()=>archiveTripCommand(req,res))));
 
-router.post(
-  "/trips/:id/unarchive",
-  asyncHandler(async (req, res) => {
-    if (!requireAdmin(req, res)) return;
-    const [row] = await db
+export async function restoreTripCommand(req:Request,res:Response,origin:MutationOrigin="ui") {
+    if(origin!=="chief-of-staff" && !requireAdmin(req,res))return;
+    const row=await db.transaction(async tx=>{
+      const user=await requireMutationActor(tx,req,origin);
+      if(origin==="chief-of-staff" && user.role!=="admin") throw new ActivityMutationError(403,"Trip restore requires an administrator, as in the CRM.");
+      const [before]=await tx.select().from(tripPlans).where(eq(tripPlans.id,paramId(req))).for("update");
+      if(!before) return undefined;
+      const [row] = await tx
       .update(tripPlans)
       .set({ archivedAt: null, updatedAt: new Date() })
       .where(eq(tripPlans.id, paramId(req)))
       .returning();
+      await auditActivityMutation(tx,req,origin,"trip",before,row,"unarchive");
+      return row;
+    });
     if (!row) return notFound(res, "trip");
     await requestCalendarRefresh([row.travelerUserId]);
     res.json(await tripSummary(row, getAppUser(req)!.id));
-  }),
-);
+}
+router.post("/trips/:id/unarchive",asyncHandler((req,res)=>activityCommandResponse(res,()=>restoreTripCommand(req,res))));
 
 async function localTripCandidates(trip: TripPlan) {
   const locationFilters: SQL[] = [

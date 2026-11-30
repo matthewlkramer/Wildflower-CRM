@@ -7,10 +7,138 @@ import type { Server } from "node:http";
 import { chiefOfStaffSchemas,type ChiefToolName } from "../lib/chiefOfStaffSchemas";
 import { CHIEF_EMAIL,readChiefOfStaffTool } from "../lib/chiefOfStaffRead";
 import chiefRouter from "../routes/chiefOfStaffMcp";
+import * as auditHelpers from "../lib/audit";
+import { CHIEF_WRITE_TOOLS } from "../lib/chiefOfStaffWrites";
+import { proveChiefIdentityWrites } from "../test/chiefIdentityProof";
+import { proveChiefArchivesAndTravel } from "../test/chiefTravelProof";
+import { proveChiefContactWrites } from "../test/chiefContactProof";
 
 const run=`chief_${Date.now()}`,matt=run+"_matt",other=run+"_other",person=run+"_person",org=run+"_org";
 const note=run+"_note",task=run+"_task",trip=run+"_trip",event=run+"_conference";
 const tomorrow=new Date(Date.now()+86400000),end=new Date(Date.now()+3*86400000);
+const writtenTasks: string[] = [], writtenContacts: string[] = [], writtenNotes: string[] = [];
+const writtenPeople:string[]=[],writtenOrgs:string[]=[],writtenRoles:string[]=[];
+const writtenTrips:string[]=[],writtenEvents:string[]=[],writtenTypes:string[]=[];
+const writtenEmails:string[]=[],writtenPhones:string[]=[],writtenAddresses:string[]=[];
+describe("guarded connector writes (isolated test data only)", () => {
+  it("authenticates every advertised write, audits changes, preserves business rules and cannot delete", async () => {
+    const token = "synthetic-write-proof-only";
+    vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN", token);
+    const app = express(); app.use(express.json()); app.use("/api", chiefRouter);
+    const server = app.listen(0, "127.0.0.1");
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw Error("No HTTP listener");
+    const url = `http://127.0.0.1:${address.port}/api/integrations/chief-of-staff/mcp`;
+    const invoke = async (name: string, args: unknown, authorized = true) => {
+      const response = await fetch(url, { method: "POST",
+        headers: { "content-type": "application/json", ...(authorized ? { authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+          params: { name, arguments: args, _meta: { progressToken: "synthetic" } } }),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    try {
+      const createdTask = await invoke("create_action_item", { fields: { title: "Synthetic connector task", personIds: [person] } });
+      expect(createdTask.status).toBe(200);
+      expect(createdTask.body.result.isError).not.toBe(true);
+      const taskId = createdTask.body.result.structuredContent.id;
+      writtenTasks.push(taskId);
+      expect(createdTask.body.result.structuredContent).toMatchObject({
+        link: `/api/tasks/${taskId}`, appLink: "/feed",
+        record: { id: taskId, title: "Synthetic connector task", createdByUserId: matt },
+        history: { entityType: "task", source: "chief-of-staff" },
+      });
+
+      const done = await invoke("update_action_item", { id: taskId, fields: { status: "done" } });
+      expect(done.body.result.structuredContent.record.completedAt).not.toBeNull();
+      const completedAt = done.body.result.structuredContent.record.completedAt;
+      const stillDone = await invoke("update_action_item", { id: taskId, fields: { title: "Synthetic revised task", status: "done" } });
+      expect(stillDone.body.result.structuredContent.record.completedAt).toBe(completedAt);
+      const reopened = await invoke("update_action_item", { id: taskId, fields: { status: "open" } });
+      expect(reopened.body.result.structuredContent.record).toMatchObject({ status: "open", completedAt: null });
+
+      const createdContact = await invoke("create_logged_contact", { fields: {
+        kind: "phone_call", occurredAt: "2026-11-01T12:00:00Z", summary: "Synthetic logged contact", ownerUserId: matt,
+      } });
+      expect(createdContact.status).toBe(200);
+      expect(createdContact.body.result.isError).not.toBe(true);
+      const contactId = createdContact.body.result.structuredContent.id;
+      writtenContacts.push(contactId);
+      const editedContact = await invoke("update_logged_contact", { id: contactId, fields: { summary: "Synthetic revised contact" } });
+      expect(editedContact.body.result.structuredContent).toMatchObject({
+        id: contactId, link: `/api/interactions/${contactId}`, record: { summary: "Synthetic revised contact" },
+      });
+      const createdNote = await invoke("create_meeting_note", { fields: {
+        summary: "Synthetic manual meeting document", personIds: [person],
+      } });
+      expect(createdNote.body.result.isError).not.toBe(true);
+      const noteId = createdNote.body.result.structuredContent.id;
+      writtenNotes.push(noteId);
+      const editedNote = await invoke("update_meeting_note", { id: noteId, fields: { manualNotes: "Synthetic revised staff notes" } });
+      expect(editedNote.body.result.structuredContent.record).toMatchObject({
+        id: noteId, manualNotes: "Synthetic revised staff notes", creatorUserId: matt,
+      });
+      expect((await invoke("create_meeting_note", { fields: { summary: "Unlinked" } })).body.result.isError).toBe(true);
+      expect((await invoke("update_meeting_note", { id: run+"_private_calendar_note", fields: { title: "Must not edit" } })).body.result.isError).toBe(true);
+      expect((await invoke("update_meeting_note", { id: noteId, fields: { personIds: [] } })).body.result.isError).toBe(true);
+      const noteHistory = await db.select().from(s.auditLog).where(eq(s.auditLog.entityId, noteId));
+      expect(noteHistory).toHaveLength(2);
+      expect(noteHistory.every(h=>h.actorUserId===matt && h.metadata?.source==="chief-of-staff")).toBe(true);
+      await proveChiefIdentityWrites(invoke,{matt,other,existingPerson:person,existingOrg:org,people:writtenPeople,orgs:writtenOrgs,roles:writtenRoles});
+      await proveChiefArchivesAndTravel(invoke,{matt,personId:writtenPeople[0],orgId:writtenOrgs[0],run,trips:writtenTrips,events:writtenEvents,types:writtenTypes});
+      await proveChiefContactWrites(invoke,{matt,personId:writtenPeople[0],orgId:writtenOrgs[0],hiddenPersonId:run+"_anonymous",run,emails:writtenEmails,phones:writtenPhones,addresses:writtenAddresses});
+
+      const writeArgs: Record<string, unknown> = {
+        create_action_item: { fields: { title: "Must never be created" } },
+        update_action_item: { id: taskId, fields: { title: "Must never be saved" } },
+        create_logged_contact: { fields: { kind: "other", occurredAt: "2026-11-01T12:00:00Z", summary: "Must never be created" } },
+        update_logged_contact: { id: contactId, fields: { summary: "Must never be saved" } },
+        create_meeting_note: { fields: { summary: "Must never be created", personIds:[person] } },
+        update_meeting_note: { id:noteId, fields:{title:"Must never be saved"} },
+      };
+      for (const tool of CHIEF_WRITE_TOOLS) {
+        expect(tool.annotations.readOnlyHint).toBe(false);
+        expect(tool.annotations.destructiveHint).toBe(tool.name.startsWith("archive_"));
+        expect((await invoke(tool.name, writeArgs[tool.name], false)).status).toBe(401);
+      }
+      for (const name of ["delete_action_item", "delete_logged_contact", "archive_contact", "merge_people", "bulk_wipe", "execute_sql"]) {
+        expect((await invoke(name, { id: taskId })).body.error.code).toBe(-32602);
+      }
+      for (const fields of [{}, { title: "" }, { description: null }, { personIds: [] }, { personIds: [other] }]) {
+        expect((await invoke("update_action_item", { id: taskId, fields })).body.result.isError).toBe(true);
+      }
+      for (const fields of [{ archivedAt: "2026-01-01" }, { createdByUserId: other }, { source: "ui" }, { method: "DELETE" }]) {
+        expect((await invoke("update_action_item", { id: taskId, fields })).body.error.code).toBe(-32602);
+      }
+
+      const history = await db.select().from(s.auditLog).where(inArray(s.auditLog.entityId, [taskId, contactId]));
+      expect(history).toHaveLength(6);
+      expect(history.every(h => h.actorUserId === matt && h.metadata?.source === "chief-of-staff")).toBe(true);
+      expect(history.find(h => h.entityId === contactId && h.action === "update")?.changes).toContainEqual({
+        field: "summary", from: "Synthetic logged contact", to: "Synthetic revised contact",
+      });
+
+      // Audit failure must roll back the mutation, not silently lose history.
+      const auditFailure = vi.spyOn(auditHelpers, "recordAudit").mockRejectedValueOnce(new Error("synthetic audit failure"));
+      try {
+        expect((await invoke("update_action_item", { id: taskId, fields: { status: "done" } })).body.result.isError).toBe(true);
+        expect((await db.select().from(s.tasks).where(eq(s.tasks.id, taskId)))[0].status).toBe("open");
+      } finally { auditFailure.mockRestore(); }
+      await db.update(s.users).set({ archivedAt: new Date() }).where(eq(s.users.id, matt));
+      try {
+        expect((await invoke("update_action_item", { id: taskId, fields: { status: "done" } })).body.result.isError).toBe(true);
+      } finally { await db.update(s.users).set({ archivedAt: null }).where(eq(s.users.id, matt)); }
+      expect((await db.select().from(s.auditLog).where(inArray(s.auditLog.entityId, [taskId, contactId])))).toHaveLength(6);
+      expect((await db.select().from(s.interactions).where(eq(s.interactions.id, contactId)))[0]).toMatchObject({
+        summary: "Synthetic revised contact", archivedAt: null,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      await new Promise<void>((resolve, reject) => server.close(e => e ? reject(e) : resolve()));
+    }
+  }, 30_000);
+});
 const call=(name:ChiefToolName,args:unknown={})=>readChiefOfStaffTool(name,chiefOfStaffSchemas[name].parse(args));
 beforeAll(async()=>{
   await db.insert(s.users).values([
@@ -66,6 +194,25 @@ beforeAll(async()=>{
 
 afterAll(async()=>{
   // Only isolated synthetic fixtures in the dedicated test DB.
+  await db.delete(s.auditLog).where(eq(s.auditLog.actorUserId,matt));
+  if(writtenEmails.length) await db.delete(s.emails).where(inArray(s.emails.id,writtenEmails));
+  if(writtenPhones.length) await db.delete(s.phoneNumbers).where(inArray(s.phoneNumbers.id,writtenPhones));
+  if(writtenAddresses.length) await db.delete(s.addresses).where(inArray(s.addresses.id,writtenAddresses));
+  if(writtenTrips.length) await db.delete(s.tripPlans).where(inArray(s.tripPlans.id,writtenTrips));
+  if(writtenEvents.length) await db.delete(s.conferenceEvents).where(inArray(s.conferenceEvents.id,writtenEvents));
+  if(writtenTypes.length) await db.delete(s.conferenceTypes).where(inArray(s.conferenceTypes.id,writtenTypes));
+  if(writtenRoles.length) await db.delete(s.peopleEntityRoles).where(inArray(s.peopleEntityRoles.id,writtenRoles));
+  if(writtenPeople.length) {
+    await db.delete(s.connectionEnthusiasmHistory).where(inArray(s.connectionEnthusiasmHistory.entityId,writtenPeople));
+    await db.delete(s.people).where(inArray(s.people.id,writtenPeople));
+  }
+  if(writtenOrgs.length) {
+    await db.delete(s.connectionEnthusiasmHistory).where(inArray(s.connectionEnthusiasmHistory.entityId,writtenOrgs));
+    await db.delete(s.organizations).where(inArray(s.organizations.id,writtenOrgs));
+  }
+  if(writtenNotes.length) await db.delete(s.meetingNotes).where(inArray(s.meetingNotes.id,writtenNotes));
+  if(writtenTasks.length) await db.delete(s.tasks).where(inArray(s.tasks.id,writtenTasks));
+  if(writtenContacts.length) await db.delete(s.interactions).where(inArray(s.interactions.id,writtenContacts));
   await db.delete(s.conferenceEvents).where(eq(s.conferenceEvents.id,event));
   await db.delete(s.conferenceTypes).where(eq(s.conferenceTypes.id,run+"_type"));
   await db.delete(s.tripVisitCandidates).where(eq(s.tripVisitCandidates.tripId,trip));
@@ -175,7 +322,7 @@ describe("chief-of-staff reader against isolated PostgreSQL",()=>{
         expect(response.status).toBe(200);
         const body=await response.json();
         expect(body.error===undefined && body.result?.isError!==true).toBe(true);
-        if(method==="tools/list")expect(body.result.tools.length).toBe(6);
+        if(method==="tools/list")expect(body.result.tools.length).toBe(6+CHIEF_WRITE_TOOLS.length);
         if(method==="tools/call")expect(body.result.structuredContent.rows.length).toBe(1);
       }
       const refused=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:"{}"});

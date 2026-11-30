@@ -5,6 +5,7 @@ const mocked=vi.hoisted(()=>({read:vi.fn()}));
 vi.mock("../lib/chiefOfStaffRead",()=>({readChiefOfStaffTool:mocked.read}));
 import router,{handleChiefOfStaffRequest} from "./chiefOfStaffMcp";
 import { CHIEF_TOOLS } from "../lib/chiefOfStaffSchemas";
+import { CHIEF_WRITE_TOOLS } from "../lib/chiefOfStaffWrites";
 
 let server: Server,base:string;
 beforeAll(async()=>{
@@ -19,6 +20,25 @@ afterEach(()=>{vi.unstubAllEnvs();vi.clearAllMocks();});
 afterAll(()=>new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve())));
 const request=(method:string,params?:unknown)=>({jsonrpc:"2.0",id:1,method,params});
 describe("chief-of-staff authentication and MCP surface",()=>{
+  it("advertises allowlisted writes with valid numeric bounds and unchanged read tools",async()=>{
+    const listed=await handleChiefOfStaffRequest(request("tools/list")) as any;
+    expect(listed.result.tools.map((t: {name:string})=>t.name)).toEqual([
+      ...CHIEF_TOOLS.map(t=>t.name),
+      "create_action_item","update_action_item","create_logged_contact","update_logged_contact",
+      "create_meeting_note","update_meeting_note",
+      "create_person","update_person","create_organization","update_organization","create_affiliation","update_affiliation",
+      "archive_person","restore_person","archive_organization","restore_organization",
+      "create_trip","update_trip","archive_trip","restore_trip",
+      "create_conference","update_conference","create_conference_type","update_conference_type",
+      "create_email","update_email","create_phone_number","update_phone_number","create_address","update_address",
+    ]);
+    for(const tool of CHIEF_WRITE_TOOLS) {
+      expect(tool.annotations).toMatchObject({readOnlyHint:false,destructiveHint:tool.name.startsWith("archive_"),idempotentHint:false});
+      expect(JSON.stringify(tool.inputSchema)).not.toMatch(/"(minimum|maximum)":null/);
+      expect(tool.inputSchema).toMatchObject({type:"object",additionalProperties:false});
+    }
+    expect(listed.result.tools.some((t:{name:string})=>/^(delete|merge|bulk)_/.test(t.name))).toBe(false);
+  });
   it("returns 503 without the dedicated secret",async()=>{
     vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN","");
     const r=await fetch(base+"/integrations/chief-of-staff/mcp",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
@@ -67,7 +87,7 @@ describe("chief-of-staff authentication and MCP surface",()=>{
     vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN","unit-test-only-token");
     const headers={authorization:"Bearer unit-test-only-token","content-type":"application/json"};
     const r=await fetch(base+"/integrations/chief-of-staff/mcp",{method:"POST",headers,body:JSON.stringify(request("tools/list"))});
-    expect(r.status).toBe(200);expect((await r.json()).result.tools).toHaveLength(6);
+    expect(r.status).toBe(200);expect((await r.json()).result.tools).toHaveLength(6+CHIEF_WRITE_TOOLS.length);
     for(const method of ["GET","PUT","PATCH","DELETE"]) {
       expect((await fetch(base+"/integrations/chief-of-staff/mcp",{method,headers})).status).toBe(405);
     }

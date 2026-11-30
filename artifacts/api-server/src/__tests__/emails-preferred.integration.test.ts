@@ -9,9 +9,17 @@ const PERSON_ID = `${RUN}_person`;
 const USER_ID = `${RUN}_user`;
 const MESSAGE_ID = `${RUN}_message`;
 
-vi.mock("../middlewares/requireAuth", () => ({
-  requireAuth: (_req: unknown, _res: unknown, next: () => void) => next(),
-}));
+vi.mock("../middlewares/requireAuth", async () => {
+  const {setAppUser}=await import("../lib/appRequest");
+  const {db,users}=await import("@workspace/db");
+  const {eq}=await import("drizzle-orm");
+  return {requireAuth:async (req:import("express").Request,_res:unknown,next:()=>void)=>{
+    const [user]=await db.select().from(users).where(eq(users.id,USER_ID));
+    if(!user)throw new Error("Synthetic preferred-email actor was not seeded.");
+    setAppUser(req,user);
+    next();
+  }};
+});
 
 describe.skipIf(!HAS_DB)("preferred contact email", () => {
   let server: Server;
@@ -21,10 +29,11 @@ describe.skipIf(!HAS_DB)("preferred contact email", () => {
   let people: typeof import("@workspace/db")["people"];
   let users: typeof import("@workspace/db")["users"];
   let emailMessages: typeof import("@workspace/db")["emailMessages"];
+  let auditLog:typeof import("@workspace/db")["auditLog"];
   let eq: typeof import("drizzle-orm")["eq"];
 
   beforeAll(async () => {
-    ({ db, emails, people, users, emailMessages } = await import("@workspace/db"));
+    ({ db, emails, people, users, emailMessages,auditLog } = await import("@workspace/db"));
     ({ eq } = await import("drizzle-orm"));
     await db.insert(users).values({
       id: USER_ID,
@@ -42,6 +51,7 @@ describe.skipIf(!HAS_DB)("preferred contact email", () => {
 
   afterAll(async () => {
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (db) await db.delete(auditLog).where(eq(auditLog.actorUserId,USER_ID));
     if (db) await db.delete(emailMessages).where(eq(emailMessages.id, MESSAGE_ID));
     if (db) await db.delete(people).where(eq(people.id, PERSON_ID));
     if (db) await db.delete(users).where(eq(users.id, USER_ID));

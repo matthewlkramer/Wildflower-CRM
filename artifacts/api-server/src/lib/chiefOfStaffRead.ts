@@ -15,7 +15,7 @@ type Row = Record<string, unknown>;
 type Reader = (query: SQL) => Promise<Row[]>;
 let viewerPromise: Promise<ChiefViewer> | undefined;
 
-async function resolveViewer(): Promise<ChiefViewer> {
+export async function resolveViewer(): Promise<ChiefViewer> {
   viewerPromise ??= db.execute(sql`
     SELECT id, email, role::text FROM users
     WHERE lower(email) = ${CHIEF_EMAIL} AND archived_at IS NULL
@@ -50,7 +50,7 @@ function eventParticipant(eventId: SQL, v: ChiefViewer): SQL {
     AND (calendar_user_id=${v.id} OR lower(organizer_email)=${v.email}
       OR EXISTS(SELECT 1 FROM unnest(attendee_emails) e WHERE lower(e)=${v.email})))`;
 }
-function noteVisible(alias: "n" | "m", v: ChiefViewer): SQL {
+export function noteVisible(alias: "n" | "m", v: ChiefViewer): SQL {
   const a=sql.raw(alias);
   const author=alias==="m"?sql.raw("m.creator_user_id"):sql.raw("n.author_user_id");
   return sql`(${author}=${v.id} OR ${eventParticipant(sql`${a}.calendar_event_id`,v)})

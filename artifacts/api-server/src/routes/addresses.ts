@@ -1,4 +1,7 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter,type Request,type Response } from "express";
+import { auditActivityMutation,guardConnectorEdit,requireMutationActor,type MutationOrigin } from "../lib/activityMutations";
+import { requireContactAccess,validateContactOwner } from "../lib/contactDetailAccess";
+import { activityCommandResponse } from "../lib/chiefCommand";
 import { db } from "@workspace/db";
 import { addresses } from "@workspace/db/schema";
 import { and, count, desc, eq, type SQL } from "drizzle-orm";
@@ -34,30 +37,41 @@ router.get(
   }),
 );
 
-router.post(
-  "/addresses",
-  asyncHandler(async (req, res) => {
+export async function createAddressCommand(req:Request,res:Response,origin:MutationOrigin="ui") {
     const body = parseOrBadRequest(CreateAddressBody, req.body, res);
     if (!body) return;
-    const [row] = await db.insert(addresses).values({ id: newId(), ...body }).returning();
+    if(!validateContactOwner(body,res))return;
+    const row=await db.transaction(async tx=>{
+      await requireMutationActor(tx,req,origin);
+      if(origin==="chief-of-staff") {guardConnectorEdit(body);await requireContactAccess(tx,req,body);}
+      const [row]=await tx.insert(addresses).values({id:newId(),...body}).returning();
+      await auditActivityMutation(tx,req,origin,"address",undefined,row);
+      return row;
+    });
     res.status(201).json(row);
-  }),
-);
+}
+router.post("/addresses",asyncHandler((req,res)=>activityCommandResponse(res,()=>createAddressCommand(req,res))));
 
-router.patch(
-  "/addresses/:id",
-  asyncHandler(async (req, res) => {
+export async function updateAddressCommand(req:Request,res:Response,origin:MutationOrigin="ui") {
     const body = parseOrBadRequest(UpdateAddressBody, req.body, res);
     if (!body) return;
-    const [row] = await db
+    const row=await db.transaction(async tx=>{
+      await requireMutationActor(tx,req,origin);
+      const [before]=await tx.select().from(addresses).where(eq(addresses.id,paramId(req))).for("update");
+      if(!before)return undefined;
+      if(origin==="chief-of-staff") {guardConnectorEdit(body,before);await requireContactAccess(tx,req,before);}
+      const [row]=await tx
       .update(addresses)
       .set({ ...body, updatedAt: new Date() })
       .where(eq(addresses.id, paramId(req)))
       .returning();
+      await auditActivityMutation(tx,req,origin,"address",before,row);
+      return row;
+    });
     if (!row) return notFound(res, "address");
     res.json(row);
-  }),
-);
+}
+router.patch("/addresses/:id",asyncHandler((req,res)=>activityCommandResponse(res,()=>updateAddressCommand(req,res))));
 
 router.delete(
   "/addresses/:id",

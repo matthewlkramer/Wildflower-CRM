@@ -22,9 +22,9 @@ import {
 } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/requireAuth";
 import { getAppUser } from "../lib/appRequest";
+import { ActivityMutationError, saveActivityTask } from "../lib/activityMutations";
 import {
   asyncHandler,
-  newId,
   normalizeArrayQuery,
   notFound,
   paramId,
@@ -136,15 +136,7 @@ router.post(
     if (!body) return;
     const user = getAppUser(req);
     if (!user) return notFound(res, "user");
-    const [row] = await db
-      .insert(tasks)
-      .values({
-        id: newId(),
-        createdByUserId: user.id,
-        ...body,
-        completedAt: body.status === "done" ? new Date() : null,
-      })
-      .returning();
+    const row = await saveActivityTask(req, body);
     res.status(201).json(row);
   }),
 );
@@ -154,29 +146,12 @@ router.patch(
   asyncHandler(async (req, res) => {
     const body = parseOrBadRequest(UpdateTaskBody, req.body, res);
     if (!body) return;
-    // Auto-stamp completedAt only on done<->non-done TRANSITIONS so the
-    // timestamp records the actual completion moment, not every later edit.
-    const patch: Record<string, unknown> = { ...body, updatedAt: new Date() };
-    if (body.status) {
-      const existing = await db
-        .select({ status: tasks.status })
-        .from(tasks)
-        .where(eq(tasks.id, paramId(req)))
-        .then((r) => r[0]);
-      if (!existing) return notFound(res, "task");
-      if (body.status === "done" && existing.status !== "done") {
-        patch.completedAt = new Date();
-      } else if (body.status !== "done" && existing.status === "done") {
-        patch.completedAt = null;
-      }
+    try {
+      res.json(await saveActivityTask(req, body, paramId(req)));
+    } catch (error) {
+      if (!(error instanceof ActivityMutationError)) throw error;
+      res.status(error.status).json({ error: error.message });
     }
-    const [row] = await db
-      .update(tasks)
-      .set(patch)
-      .where(eq(tasks.id, paramId(req)))
-      .returning();
-    if (!row) return notFound(res, "task");
-    res.json(row);
   }),
 );
 

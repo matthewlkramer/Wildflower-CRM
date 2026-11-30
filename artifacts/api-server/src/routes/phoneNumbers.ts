@@ -1,4 +1,7 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter,type Request,type Response } from "express";
+import { auditActivityMutation,guardConnectorEdit,requireMutationActor,type MutationOrigin } from "../lib/activityMutations";
+import { requireContactAccess,validateContactOwner } from "../lib/contactDetailAccess";
+import { activityCommandResponse } from "../lib/chiefCommand";
 import { db } from "@workspace/db";
 import { phoneNumbers } from "@workspace/db/schema";
 import { and, count, desc, eq, type SQL } from "drizzle-orm";
@@ -30,50 +33,48 @@ router.get(
   }),
 );
 
-router.post(
-  "/phone-numbers",
-  asyncHandler(async (req, res) => {
+export async function createPhoneNumberCommand(req:Request,res:Response,origin:MutationOrigin="ui") {
     const body = parseOrBadRequest(CreatePhoneNumberBody, req.body, res);
     if (!body) return;
     // phone_numbers mirrors emails/addresses: exactly one of person /
     // funder / organization / payment_intermediary / household must be set
     // (DB-enforced via num_nonnulls(...) = 1 CHECK). Guard at runtime so
     // the API returns 400 instead of letting the DB raise a 500.
-    const ownerCount = [
-      body.personId,
-      body.organizationId,
-      body.paymentIntermediaryId,
-      body.householdId,
-    ].filter((v) => v != null && v !== "").length;
-    if (ownerCount !== 1) {
-      res.status(400).json({
-        error:
-          "exactly one of personId / organizationId / paymentIntermediaryId / householdId is required",
-      });
-      return;
-    }
-    const [row] = await db
+    if(!validateContactOwner(body,res))return;
+    const row=await db.transaction(async tx=>{
+      await requireMutationActor(tx,req,origin);
+      if(origin==="chief-of-staff") {guardConnectorEdit(body);await requireContactAccess(tx,req,body);}
+      const [row]=await tx
       .insert(phoneNumbers)
       .values({ id: newId(), ...body })
       .returning();
+      await auditActivityMutation(tx,req,origin,"phone_number",undefined,row);
+      return row;
+    });
     res.status(201).json(row);
-  }),
-);
+}
+router.post("/phone-numbers",asyncHandler((req,res)=>activityCommandResponse(res,()=>createPhoneNumberCommand(req,res))));
 
-router.patch(
-  "/phone-numbers/:id",
-  asyncHandler(async (req, res) => {
+export async function updatePhoneNumberCommand(req:Request,res:Response,origin:MutationOrigin="ui") {
     const body = parseOrBadRequest(UpdatePhoneNumberBody, req.body, res);
     if (!body) return;
-    const [row] = await db
+    const row=await db.transaction(async tx=>{
+      await requireMutationActor(tx,req,origin);
+      const [before]=await tx.select().from(phoneNumbers).where(eq(phoneNumbers.id,paramId(req))).for("update");
+      if(!before)return undefined;
+      if(origin==="chief-of-staff") {guardConnectorEdit(body,before);await requireContactAccess(tx,req,before);}
+      const [row]=await tx
       .update(phoneNumbers)
       .set({ ...body, updatedAt: new Date() })
       .where(eq(phoneNumbers.id, paramId(req)))
       .returning();
+      await auditActivityMutation(tx,req,origin,"phone_number",before,row);
+      return row;
+    });
     if (!row) return notFound(res, "phone number");
     res.json(row);
-  }),
-);
+}
+router.patch("/phone-numbers/:id",asyncHandler((req,res)=>activityCommandResponse(res,()=>updatePhoneNumberCommand(req,res))));
 
 router.delete(
   "/phone-numbers/:id",
