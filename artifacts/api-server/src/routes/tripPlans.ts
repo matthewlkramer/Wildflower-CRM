@@ -418,12 +418,37 @@ async function tripSummary(trip: TripPlan, callerId: string) {
   return { ...trip, ...tripAvailability(trip, events) };
 }
 
-async function loadTripTravelMessages(trip: TripPlan, callerId: string) {
+export async function loadTripTravelMessages(trip: TripPlan, callerId: string, readOnly = false) {
+  const gmailEvidence: {
+    status: "available" | "not_connected" | "refresh_failed" | "fetch_failed" | "not_mailbox_owner";
+    message: string | null;
+  } = { status: "available", message: null };
+  function result<T>(messages: T[]) { return { messages, gmailEvidence }; }
   // Unmatched booking confirmations are inherently personal. Gmail-derived
   // travel facts are therefore visible only to the mailbox owner; teammates
   // can still see booking facts from calendar events allowed by the existing
   // calendar privacy rule.
-  if (callerId !== trip.travelerUserId) return [];
+  if (callerId !== trip.travelerUserId) {
+    gmailEvidence.status = "not_mailbox_owner";
+    gmailEvidence.message = "Gmail evidence is available only to the mailbox owner.";
+    return result([]);
+  }
+  // Credential maintenance is allowed for machine readers, never CRM/sync writes.
+  let grant: Awaited<ReturnType<typeof getValidGoogleAccessTokenForUser>> = null;
+  if (readOnly) {
+    try {
+      grant = await getValidGoogleAccessTokenForUser(trip.travelerUserId, { readOnly: true });
+    } catch {
+      gmailEvidence.status = "refresh_failed";
+      gmailEvidence.message = "Gmail evidence is unavailable because Google credential refresh failed; bookings use calendar evidence only.";
+      return result([]);
+    }
+    if (!grant) {
+      gmailEvidence.status = "not_connected";
+      gmailEvidence.message = "Gmail evidence is unavailable because Google is not connected; bookings use calendar evidence only.";
+      return result([]);
+    }
+  }
   const searchStart = new Date(
     trip.travelStartsAt.getTime() - 400 * 86_400_000,
   );
@@ -494,11 +519,16 @@ async function loadTripTravelMessages(trip: TripPlan, callerId: string) {
     .orderBy(desc(emailSyncSkip.sentAt))
     .limit(50);
 
-  if (!skippedCandidates.length) return retainedMessages;
+  if (!skippedCandidates.length) return result(retainedMessages);
 
   try {
-    const grant = await getValidGoogleAccessTokenForUser(trip.travelerUserId);
-    if (!grant) return retainedMessages;
+    grant ??= await getValidGoogleAccessTokenForUser(trip.travelerUserId);
+    if (!grant) {
+      gmailEvidence.status = "not_connected";
+      gmailEvidence.message = "Gmail evidence is unavailable because Google is not connected.";
+      return result(retainedMessages);
+    }
+    const accessToken = grant.accessToken;
     const retainedIds = new Set(
       retainedMessages.map((message) => message.gmailMessageId),
     );
@@ -507,7 +537,7 @@ async function loadTripTravelMessages(trip: TripPlan, callerId: string) {
         .filter((candidate) => !retainedIds.has(candidate.gmailMessageId))
         .map(async (candidate) => {
           const message = await getMessage(
-            grant.accessToken,
+            accessToken,
             candidate.gmailMessageId,
             "full",
           );
@@ -525,29 +555,37 @@ async function loadTripTravelMessages(trip: TripPlan, callerId: string) {
           };
         }),
     );
-    return [
+    if (readOnly && fetched.some((result) => result.status === "rejected")) {
+      gmailEvidence.status = "fetch_failed";
+      gmailEvidence.message = "Gmail evidence could not be loaded; bookings use calendar evidence only.";
+      return result([]);
+    }
+    return result([
       ...retainedMessages,
       ...fetched.flatMap((result) =>
         result.status === "fulfilled" ? [result.value] : [],
       ),
-    ];
+    ]);
   } catch (error) {
+    gmailEvidence.status = "fetch_failed";
+    gmailEvidence.message = "Gmail evidence could not be loaded; bookings may be incomplete.";
     logger.warn(
       { err: error, userId: trip.travelerUserId, tripId: trip.id },
       "Trip travel Gmail evidence lookup failed",
     );
-    return retainedMessages;
+    return result(retainedMessages);
   }
 }
 
-async function loadTripDetail(
+export async function loadTripDetail(
   req: Parameters<typeof getAppUser>[0],
   trip: TripPlan,
+  options: { readOnly?: boolean } = {},
 ) {
   const caller = getAppUser(req)!;
   const viewer = getViewer(req);
   const events = await loadTripEvents(trip, caller.id);
-  const travelMessages = await loadTripTravelMessages(trip, caller.id);
+  const { messages: travelMessages, gmailEvidence } = await loadTripTravelMessages(trip, caller.id, options.readOnly);
   const travelBookings = deriveTripTravelBookings(trip, [
     ...events.map((event) => ({
       id: event.id,
@@ -854,6 +892,7 @@ async function loadTripDetail(
     comments,
     calendarEvents: events,
     travelBookings,
+    gmailEvidence,
   };
 }
 

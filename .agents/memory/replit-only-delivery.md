@@ -20,3 +20,15 @@ blindly overwriting either side.
 Only after that consolidation and verification should Replit's **Republish**
 flow be used. Verify the live application at `wfcrm.replit.app`; do not use a
 Vercel preview URL as evidence.
+
+Do not classify Replit-local commits as expendable by their titles:
+`Published your App` checkpoints can contain application deletions or merges,
+not just empty publication metadata. Preserving a branch is not equivalent to
+preserving its functionality in the next deployed tree.
+
+**Why:** The chief-of-staff connector was present only in Replit release history;
+a later GitHub-based release omitted it, including its compatibility fixes.
+
+**How to apply:** Compare trees before replacing a release checkout. Ensure
+intentional local application features are incorporated into the canonical
+GitHub release source, and run their HTTP contract checks before publishing.

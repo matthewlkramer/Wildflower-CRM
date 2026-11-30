@@ -1,5 +1,6 @@
 import type { Request } from "express";
 import { getAppUser } from "./appRequest";
+import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
 // Server-side anonymous-name masking.
 //
@@ -39,6 +40,12 @@ export function canSeeIdentity(entity: Anonymizable, viewer: Viewer): boolean {
   if (!entity.anonymous) return true;
   if (viewer.role === "admin") return true;
   return viewer.id === entity.ownerUserId;
+}
+
+/** SQL counterpart for readers that must filter before selecting emails/names. */
+export function identityVisibleSql(anonymous: SQLWrapper, owner: SQLWrapper, viewer: Viewer): SQL {
+  if (canSeeIdentity({anonymous:true,ownerUserId:null},viewer)) return sql`true`;
+  return sql`(NOT ${anonymous} OR ${owner}=${viewer.id})`;
 }
 
 /**

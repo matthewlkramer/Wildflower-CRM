@@ -304,6 +304,31 @@ paths:
             application/json:
               schema: {"$ref":"#/components/schemas/MeetingNote"}
   # ─── ChatGPT MCP bridge (machine-to-machine bearer auth) ───────────────────
+  /integrations/chief-of-staff/mcp:
+    post:
+      operationId: chiefOfStaffMcp
+      tags: [integrations]
+      summary: Read-only MCP tools delegated to Matt's CRM team-member identity.
+      description: >-
+        Stateless Streamable HTTP MCP, protocol 2025-06-18, authenticated by
+        CHIEF_OF_STAFF_MCP_AUTH_TOKEN rather than a user session. Envelope and
+        params extensions such as _meta are ignored; omitted arguments means
+        an empty object. Unknown tool argument keys are rejected. CRM access
+        is read-only; only Matt's own Google credentials may be refreshed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/McpJsonRpcRequest" }
+      responses:
+        "200":
+          description: MCP JSON-RPC response
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpJsonRpcResponse" }
+        "202": { description: MCP notification accepted }
+        "401": { description: Missing or invalid integration bearer token }
+        "503": { description: Integration bearer token is not configured }
   /integrations/flodesk-chatgpt/mcp:
     post:
       operationId: flodeskChatgptMcp
@@ -26368,6 +26393,16 @@ components:
         - type: object
           required: [visits, comments, calendarEvents, travelBookings]
           properties:
+            gmailEvidence:
+              type: object
+              readOnly: true
+              description: Gmail booking availability; credential refresh is allowed without CRM writes.
+              required: [status, message]
+              properties:
+                status:
+                  type: string
+                  enum: [available, not_connected, refresh_failed, fetch_failed, not_mailbox_owner]
+                message: { type: string, nullable: true }
             visits:
               { type: array, items: { $ref: "#/components/schemas/TripVisit" } }
             comments:

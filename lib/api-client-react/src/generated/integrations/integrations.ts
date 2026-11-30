@@ -35,6 +35,92 @@ type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 /**
+ * Stateless Streamable HTTP MCP, protocol 2025-06-18, authenticated by CHIEF_OF_STAFF_MCP_AUTH_TOKEN rather than a user session. Envelope and params extensions such as _meta are ignored; omitted arguments means an empty object. Unknown tool argument keys are rejected. CRM access is read-only; only Matt's own Google credentials may be refreshed.
+ * @summary Read-only MCP tools delegated to Matt's CRM team-member identity.
+ */
+export const getChiefOfStaffMcpUrl = () => {
+  return `/api/integrations/chief-of-staff/mcp`;
+};
+
+export const chiefOfStaffMcp = async (
+  mcpJsonRpcRequest: McpJsonRpcRequest,
+  options?: RequestInit,
+): Promise<McpJsonRpcResponse | void> => {
+  return customFetch<McpJsonRpcResponse | void>(getChiefOfStaffMcpUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(mcpJsonRpcRequest),
+  });
+};
+
+export const getChiefOfStaffMcpMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof chiefOfStaffMcp>>,
+    TError,
+    { data: BodyType<McpJsonRpcRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof chiefOfStaffMcp>>,
+  TError,
+  { data: BodyType<McpJsonRpcRequest> },
+  TContext
+> => {
+  const mutationKey = ["chiefOfStaffMcp"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof chiefOfStaffMcp>>,
+    { data: BodyType<McpJsonRpcRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return chiefOfStaffMcp(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChiefOfStaffMcpMutationResult = NonNullable<
+  Awaited<ReturnType<typeof chiefOfStaffMcp>>
+>;
+export type ChiefOfStaffMcpMutationBody = BodyType<McpJsonRpcRequest>;
+export type ChiefOfStaffMcpMutationError = ErrorType<void>;
+
+/**
+ * @summary Read-only MCP tools delegated to Matt's CRM team-member identity.
+ */
+export const useChiefOfStaffMcp = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof chiefOfStaffMcp>>,
+    TError,
+    { data: BodyType<McpJsonRpcRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof chiefOfStaffMcp>>,
+  TError,
+  { data: BodyType<McpJsonRpcRequest> },
+  TContext
+> => {
+  return useMutation(getChiefOfStaffMcpMutationOptions(options));
+};
+/**
  * @summary Stateless MCP endpoint used by the scheduled ChatGPT Flodesk engagement bridge. Authenticates with the dedicated FLODESK_CHATGPT_MCP_AUTH_TOKEN bearer secret rather than a user session.
  */
 export const getFlodeskChatgptMcpUrl = () => {
