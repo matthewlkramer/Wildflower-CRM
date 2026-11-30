@@ -420,7 +420,7 @@ async function tripSummary(trip: TripPlan, callerId: string) {
 
 export async function loadTripTravelMessages(trip: TripPlan, callerId: string, readOnly = false) {
   const gmailEvidence: {
-    status: "available" | "not_connected" | "refresh_failed" | "fetch_failed" | "not_mailbox_owner";
+    status: "available" | "partial" | "not_connected" | "refresh_failed" | "fetch_failed" | "not_mailbox_owner";
     message: string | null;
   } = { status: "available", message: null };
   function result<T>(messages: T[]) { return { messages, gmailEvidence }; }
@@ -556,9 +556,14 @@ export async function loadTripTravelMessages(trip: TripPlan, callerId: string, r
         }),
     );
     if (readOnly && fetched.some((result) => result.status === "rejected")) {
-      gmailEvidence.status = "fetch_failed";
-      gmailEvidence.message = "Gmail evidence could not be loaded; bookings use calendar evidence only.";
-      return result([]);
+      const hasEvidence = retainedMessages.length > 0 ||
+        fetched.some((result) => result.status === "fulfilled");
+      gmailEvidence.status = hasEvidence ? "partial" : "fetch_failed";
+      gmailEvidence.message = hasEvidence
+        ? "Some Gmail evidence could not be loaded; available Gmail and calendar evidence are included, but bookings may be incomplete."
+        : "Gmail evidence could not be loaded; bookings use calendar evidence only.";
+      // Match the trip page: one deleted, inaccessible or transiently failing
+      // message must not discard retained evidence or other successful reads.
     }
     return result([
       ...retainedMessages,
