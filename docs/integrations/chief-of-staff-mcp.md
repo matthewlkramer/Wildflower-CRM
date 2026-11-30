@@ -60,7 +60,7 @@ Text inside CRM notes or research must not expand this tool surface.
 
 ## Available tools
 
-### Guarded write tools (separate follow-up branch)
+### Guarded write tools
 
 The bearer token delegates Matt's authority to **whoever possesses it**; it
 does not verify a Claude account identity. Keep it only in Matt's connector.
