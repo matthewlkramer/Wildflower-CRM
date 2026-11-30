@@ -46,7 +46,7 @@ export async function requireVisibleReferences(tx:Tx,req:Request,body:Record<str
       throw new ActivityMutationError(404,"A linked identity is missing, archived or not visible.");
   }
   for(const [table,keys] of [[users,["ownerUserId","assigneeUserId","mentionUserIds","travelerUserId"]],
-    [households,["householdIds"]]] as const) {
+    [households,["householdIds","householdId"]]] as const) {
     const wanted=ids([...keys]);if(!wanted.length)continue;
     const rows=await tx.select({id:table.id}).from(table).where(and(inArray(table.id,wanted),isNull(table.archivedAt)));
     if(rows.length!==wanted.length)throw new ActivityMutationError(404,"A linked record is missing or archived.");
@@ -69,12 +69,12 @@ export async function requireMutationActor(tx: Tx, req: Request, origin: Mutatio
   return user;
 }
 export async function auditActivityMutation(tx: Tx, req: Request, origin: MutationOrigin, entityType: string,
-  before: Record<string, unknown> | undefined, row: Record<string, unknown>, action?: "archive"|"unarchive") {
+  before: Record<string, unknown> | undefined, row: Record<string, unknown>, action?: "archive"|"unarchive", toolName?:string) {
   const changes = diffChanges(before, row, Object.keys(row).filter(k => !["updatedAt", "createdAt"].includes(k)));
   await recordAudit(tx, req, {
     action: action ?? (before ? "update" : "create"), entityType, entityId: String(row.id),
     summary: `${action==="archive"?"Archived":action==="unarchive"?"Restored":before ? "Updated" : "Created"} ${entityType}${origin === "chief-of-staff" ? " through chief-of-staff connector" : ""}`,
-    changes, metadata: { source: origin, tool: origin === "chief-of-staff" ? `${action==="archive"?"archive":action==="unarchive"?"restore":before ? "update" : "create"}_${entityType === "task" ? "action_item" : entityType === "interaction" ? "logged_contact" : entityType}` : null },
+    changes, metadata: { source: origin, tool: origin === "chief-of-staff" ? toolName ?? `${action==="archive"?"archive":action==="unarchive"?"restore":before ? "update" : "create"}_${entityType === "task" ? "action_item" : entityType === "interaction" ? "logged_contact" : entityType}` : null },
   });
 }
 

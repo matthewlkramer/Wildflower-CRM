@@ -30,6 +30,7 @@ describe("chief-of-staff authentication and MCP surface",()=>{
       "archive_person","restore_person","archive_organization","restore_organization",
       "create_trip","update_trip","archive_trip","restore_trip",
       "create_conference","update_conference","create_conference_type","update_conference_type",
+      "create_email","update_email","create_phone_number","update_phone_number","create_address","update_address",
     ]);
     for(const tool of CHIEF_WRITE_TOOLS) {
       expect(tool.annotations).toMatchObject({readOnlyHint:false,destructiveHint:tool.name.startsWith("archive_"),idempotentHint:false});

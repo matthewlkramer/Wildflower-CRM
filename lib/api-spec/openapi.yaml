@@ -316,7 +316,7 @@ paths:
         an empty object. Unknown tool argument keys are rejected. CRM access
         includes six unchanged read tools and allowlisted writes for tasks,
         logged contacts, text meeting notes, people, organizations, organization
-        affiliations, trips and conferences. Reversible person, organization and
+        affiliations, contact email/phone/postal addresses, trips and conferences. Reversible person, organization and
         trip archives are supported; restore and conference-type administration
         retain the app's administrator-only permissions.
         Writes reuse app domain commands and atomically record

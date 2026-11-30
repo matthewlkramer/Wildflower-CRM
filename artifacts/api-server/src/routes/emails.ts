@@ -1,4 +1,7 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter,type Request,type Response } from "express";
+import { auditActivityMutation,guardConnectorEdit,requireMutationActor,type MutationOrigin } from "../lib/activityMutations";
+import { requireContactAccess,validateContactOwner } from "../lib/contactDetailAccess";
+import { activityCommandResponse } from "../lib/chiefCommand";
 import { db } from "@workspace/db";
 import { emails } from "@workspace/db/schema";
 import { and, count, desc, eq, getTableColumns, ne, sql, type SQL } from "drizzle-orm";
@@ -45,6 +48,22 @@ function preferredSiblingWhere(row: typeof emails.$inferSelect): SQL {
         ? eq(emails.paymentIntermediaryId, row.paymentIntermediaryId)
         : eq(emails.householdId, row.householdId!);
   return and(owner, ne(emails.id, row.id))!;
+}
+
+type EmailTx=Parameters<Parameters<typeof db.transaction>[0]>[0];
+async function lockEmailOwner(tx:EmailTx,row:Record<string,unknown>) {
+  const key=["personId","organizationId","paymentIntermediaryId","householdId"].find(key=>row[key]);
+  if(key) await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`preferred-email:${key}:${row[key]}`}))`);
+}
+async function demotePreferredEmails(tx:EmailTx,req:Request,origin:MutationOrigin,row:typeof emails.$inferSelect,tool:string) {
+  const siblings=await tx.select().from(emails)
+    .where(and(preferredSiblingWhere(row),eq(emails.isPreferred,true))).for("update");
+  const changed=await tx.update(emails).set({isPreferred:false,updatedAt:new Date()})
+    .where(and(preferredSiblingWhere(row),eq(emails.isPreferred,true))).returning();
+  for(const sibling of changed) {
+    const before=siblings.find(prior=>prior.id===sibling.id);
+    if(before) await auditActivityMutation(tx,req,origin,"email",before,sibling,undefined,tool);
+  }
 }
 
 function historicalAttributionQueries(personId: string, emailAddress: string) {
@@ -124,23 +143,24 @@ router.get(
   }),
 );
 
-router.post(
-  "/emails",
-  asyncHandler(async (req, res) => {
+export async function createEmailCommand(req:Request,res:Response,origin:MutationOrigin="ui") {
     const body = parseOrBadRequest(CreateEmailBody, req.body, res);
     if (!body) return;
+    if(!validateContactOwner(body,res))return;
     // Trim before storing so whitespace-padded input can't create a near-dup
     // that slips past the case-insensitive uniqueness rule.
     if (typeof body.email === "string") body.email = body.email.trim();
     try {
       const row = await db.transaction(async (tx) => {
+        await requireMutationActor(tx,req,origin);
+        if(origin==="chief-of-staff") {guardConnectorEdit(body);await requireContactAccess(tx,req,body);}
+        await lockEmailOwner(tx,body);
         const [created] = await tx
           .insert(emails)
           .values({ id: newId(), ...body })
           .returning();
         if (created.isPreferred) {
-          await tx.update(emails).set({ isPreferred: false, updatedAt: new Date() })
-            .where(preferredSiblingWhere(created));
+          await demotePreferredEmails(tx,req,origin,created,"create_email");
         }
         // Re-attribute HISTORY: synced messages store matched_person_ids at
         // sync time, so messages that predate this link would never surface on
@@ -155,6 +175,7 @@ router.post(
             await tx.execute(query);
           }
         }
+        await auditActivityMutation(tx,req,origin,"email",undefined,created);
         return created;
       });
       // Adding/changing a person's email can change the staff-default
@@ -178,31 +199,31 @@ router.post(
       }
       throw err;
     }
-  }),
-);
+}
+router.post("/emails",asyncHandler((req,res)=>activityCommandResponse(res,()=>createEmailCommand(req,res))));
 
-router.patch(
-  "/emails/:id",
-  asyncHandler(async (req, res) => {
+export async function updateEmailCommand(req:Request,res:Response,origin:MutationOrigin="ui") {
     const body = parseOrBadRequest(UpdateEmailBody, req.body, res);
     if (!body) return;
     if (typeof body.email === "string") body.email = body.email.trim();
     try {
       const id = paramId(req);
-      const previous = await db
-        .select({ email: emails.email, personId: emails.personId })
-        .from(emails)
-        .where(eq(emails.id, id))
-        .then((rows) => rows[0]);
+      let previous:typeof emails.$inferSelect|undefined;
       const row = await db.transaction(async (tx) => {
+        await requireMutationActor(tx,req,origin);
+        const [owner]=await tx.select().from(emails).where(eq(emails.id,id));
+        if(!owner)return undefined;
+        await lockEmailOwner(tx,owner);
+        [previous]=await tx.select().from(emails).where(eq(emails.id,id)).for("update");
+        if(!previous)return undefined;
+        if(origin==="chief-of-staff") {guardConnectorEdit(body,previous);await requireContactAccess(tx,req,previous);}
         const [updated] = await tx
           .update(emails)
           .set({ ...body, updatedAt: new Date() })
           .where(eq(emails.id, id))
           .returning();
         if (updated?.isPreferred) {
-          await tx.update(emails).set({ isPreferred: false, updatedAt: new Date() })
-            .where(preferredSiblingWhere(updated));
+          await demotePreferredEmails(tx,req,origin,updated,"update_email");
         }
         if (updated?.personId && updated.email) {
           const changed =
@@ -218,6 +239,7 @@ router.patch(
             }
           }
         }
+        await auditActivityMutation(tx,req,origin,"email",previous,updated);
         return updated;
       });
       if (!row) return notFound(res, "email");
@@ -244,8 +266,8 @@ router.patch(
       }
       throw err;
     }
-  }),
-);
+}
+router.patch("/emails/:id",asyncHandler((req,res)=>activityCommandResponse(res,()=>updateEmailCommand(req,res))));
 
 router.delete(
   "/emails/:id",

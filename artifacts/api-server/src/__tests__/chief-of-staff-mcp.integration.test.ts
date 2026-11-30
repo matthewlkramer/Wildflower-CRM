@@ -11,6 +11,7 @@ import * as auditHelpers from "../lib/audit";
 import { CHIEF_WRITE_TOOLS } from "../lib/chiefOfStaffWrites";
 import { proveChiefIdentityWrites } from "../test/chiefIdentityProof";
 import { proveChiefArchivesAndTravel } from "../test/chiefTravelProof";
+import { proveChiefContactWrites } from "../test/chiefContactProof";
 
 const run=`chief_${Date.now()}`,matt=run+"_matt",other=run+"_other",person=run+"_person",org=run+"_org";
 const note=run+"_note",task=run+"_task",trip=run+"_trip",event=run+"_conference";
@@ -18,8 +19,9 @@ const tomorrow=new Date(Date.now()+86400000),end=new Date(Date.now()+3*86400000)
 const writtenTasks: string[] = [], writtenContacts: string[] = [], writtenNotes: string[] = [];
 const writtenPeople:string[]=[],writtenOrgs:string[]=[],writtenRoles:string[]=[];
 const writtenTrips:string[]=[],writtenEvents:string[]=[],writtenTypes:string[]=[];
+const writtenEmails:string[]=[],writtenPhones:string[]=[],writtenAddresses:string[]=[];
 describe("guarded connector writes (isolated test data only)", () => {
-  it("authenticates all four writes, audits changes, preserves business rules and cannot delete", async () => {
+  it("authenticates every advertised write, audits changes, preserves business rules and cannot delete", async () => {
     const token = "synthetic-write-proof-only";
     vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN", token);
     const app = express(); app.use(express.json()); app.use("/api", chiefRouter);
@@ -85,6 +87,7 @@ describe("guarded connector writes (isolated test data only)", () => {
       expect(noteHistory.every(h=>h.actorUserId===matt && h.metadata?.source==="chief-of-staff")).toBe(true);
       await proveChiefIdentityWrites(invoke,{matt,other,existingPerson:person,existingOrg:org,people:writtenPeople,orgs:writtenOrgs,roles:writtenRoles});
       await proveChiefArchivesAndTravel(invoke,{matt,personId:writtenPeople[0],orgId:writtenOrgs[0],run,trips:writtenTrips,events:writtenEvents,types:writtenTypes});
+      await proveChiefContactWrites(invoke,{matt,personId:writtenPeople[0],orgId:writtenOrgs[0],hiddenPersonId:run+"_anonymous",run,emails:writtenEmails,phones:writtenPhones,addresses:writtenAddresses});
 
       const writeArgs: Record<string, unknown> = {
         create_action_item: { fields: { title: "Must never be created" } },
@@ -192,6 +195,9 @@ beforeAll(async()=>{
 afterAll(async()=>{
   // Only isolated synthetic fixtures in the dedicated test DB.
   await db.delete(s.auditLog).where(eq(s.auditLog.actorUserId,matt));
+  if(writtenEmails.length) await db.delete(s.emails).where(inArray(s.emails.id,writtenEmails));
+  if(writtenPhones.length) await db.delete(s.phoneNumbers).where(inArray(s.phoneNumbers.id,writtenPhones));
+  if(writtenAddresses.length) await db.delete(s.addresses).where(inArray(s.addresses.id,writtenAddresses));
   if(writtenTrips.length) await db.delete(s.tripPlans).where(inArray(s.tripPlans.id,writtenTrips));
   if(writtenEvents.length) await db.delete(s.conferenceEvents).where(inArray(s.conferenceEvents.id,writtenEvents));
   if(writtenTypes.length) await db.delete(s.conferenceTypes).where(inArray(s.conferenceTypes.id,writtenTypes));
