@@ -1,6 +1,6 @@
 ---
 status: ratified
-last_verified: 2026-10-13
+last_verified: 2026-12-01
 ---
 
 # Trip planner
@@ -105,12 +105,37 @@ last_verified: 2026-10-13
   simultaneous events are not double-counted. The traveler sees the full
   primary-calendar schedule captured for their trip dates; another team member
   may see a partial estimate when the traveler has private events.
-- The trip calendar hides birthday events by default. A viewer can also hide
-  any other event for that trip and later reveal or restore hidden events. This
-  browser-persisted choice is keyed by the Google calendar and event IDs so it
-  survives a refreshed CRM calendar row. It changes only the trip calendar
-  presentation: it does not alter Google Calendar, shared synced evidence, or
-  availability math.
+- Trip detail first loads only events permitted by the existing calendar privacy
+  rule and date window. A read-time, display-only classification then initially
+  shows flight/hotel booking evidence, train/car-rental bookings with reservation,
+  ticket or itinerary evidence, events whose normalized location contains the
+  destination city as whole words, and meetings eligible under the shared active
+  CRM-attendee rule. Stored match arrays, unlinked invitees and title-only city
+  mentions do not establish relevance. Without a destination, booking and CRM
+  attendee evidence still qualify. This is a heuristic, not geocoding; venues
+  without a city or city aliases may need to be revealed manually.
+- Other date-window events and birthdays start hidden. `Show hidden` reveals
+  them; `Restore` keeps a chosen event visible and `Hide` overrides automatic
+  relevance. Choices persist per trip in the current browser using Google
+  calendar/event identities, surviving a refreshed CRM row. Existing hidden-event
+  lists remain valid. Choices do not follow the viewer to another browser.
+- Positive, high-confidence voice-message phishing notifications (notification
+  title plus a listen/view/download action and URL or HTML attachment evidence)
+  are omitted from calendar display responses entirely, including `Show hidden`.
+  This narrow check is not a general spam detector: ambiguous invitations remain
+  revealable, and ordinary meetings about voicemail or security are not blocked
+  by topic alone. No events are archived, deleted, or changed at the provider.
+- Display choices and spam exclusion do not change trip-zone dates, booking
+  derivation, visit evidence, or free/busy calculations: the original authorized
+  events remain the authority for those. In particular, a hidden or excluded busy
+  event still consumes availability. No new relevance status is stored.
+
+### Release
+
+This display-only change needs no schema or data migration and no calendar
+resync. After merge, it ships with the normal human-initiated code publish.
+The broad date-window display was addressed; the reported Dialog Retreat/GFE
+overlap was not reproduced and no conference linkage was changed.
 
 ## Data model
 

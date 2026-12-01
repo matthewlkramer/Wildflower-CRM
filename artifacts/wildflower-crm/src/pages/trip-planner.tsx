@@ -90,35 +90,25 @@ import {
 
 type CalendarDisplayEvent = Pick<
   TripPlanDetail["calendarEvents"][number],
-  "id" | "status" | "summary" | "description" | "gcalCalendarId" | "gcalEventId"
+  "id" | "status" | "summary" | "description" | "gcalCalendarId" | "gcalEventId" | "tripDisplay"
 >;
 
 export function tripCalendarEventKey(event: CalendarDisplayEvent): string {
   return `${event.gcalCalendarId}:${event.gcalEventId}`;
 }
 
-export function isBirthdayCalendarEvent(event: CalendarDisplayEvent) {
-  const calendarId = event.gcalCalendarId.toLowerCase();
-  const searchableText = [event.summary, event.description]
-    .filter(Boolean)
-    .join(" ");
-
-  return (
-    calendarId.includes("#contacts@group.v.calendar.google.com") ||
-    /\bbirthdays?\b/i.test(searchableText)
-  );
-}
-
 export function getTripCalendarDisplay<T extends CalendarDisplayEvent>(
   events: readonly T[],
   manuallyHiddenEventIds: readonly string[],
   showHidden: boolean,
+  manuallyShownEventIds: readonly string[] = [],
 ) {
   const manuallyHidden = new Set(manuallyHiddenEventIds);
+  const manuallyShown = new Set(manuallyShownEventIds);
   const displayEvents = events
     .filter((event) => event.status !== "cancelled")
     .map((event) => {
-      const birthday = isBirthdayCalendarEvent(event);
+      const birthday = event.tripDisplay === "birthday";
       const manuallyHiddenEvent =
         manuallyHidden.has(tripCalendarEventKey(event)) ||
         manuallyHidden.has(event.id);
@@ -126,7 +116,8 @@ export function getTripCalendarDisplay<T extends CalendarDisplayEvent>(
         event,
         birthday,
         manuallyHidden: manuallyHiddenEvent,
-        hidden: birthday || manuallyHiddenEvent,
+        hidden: manuallyHiddenEvent ||
+          (event.tripDisplay !== "relevant" && !manuallyShown.has(tripCalendarEventKey(event))),
       };
     });
 
@@ -900,12 +891,20 @@ function VisitRow({
 
 function Schedule({ trip }: { trip: TripPlanDetail }) {
   const hiddenStorageKey = `wildflower.trip-planner.${trip.id}.hidden-events`;
+  const shownStorageKey = `wildflower.trip-planner.${trip.id}.shown-events`;
+  const [manuallyShownEventIds, setManuallyShownEventIds] = useState<string[]>(() => {
+    try {
+      const stored: unknown = JSON.parse(window.localStorage.getItem(shownStorageKey) ?? "[]");
+      return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : [];
+    } catch { return []; }
+  });
   const [manuallyHiddenEventIds, setManuallyHiddenEventIds] = useState<
     string[]
   >(() => {
     try {
       const stored = window.localStorage.getItem(hiddenStorageKey);
-      return stored ? (JSON.parse(stored) as string[]) : [];
+      const parsed: unknown = stored ? JSON.parse(stored) : [];
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
     } catch {
       return [];
     }
@@ -917,8 +916,9 @@ function Schedule({ trip }: { trip: TripPlanDetail }) {
         trip.calendarEvents,
         manuallyHiddenEventIds,
         showHidden,
+        manuallyShownEventIds,
       ),
-    [manuallyHiddenEventIds, showHidden, trip.calendarEvents],
+    [manuallyHiddenEventIds, manuallyShownEventIds, showHidden, trip.calendarEvents],
   );
   const grouped = useMemo(() => {
     const groups = new Map<string, (typeof calendarDisplay.events)[number][]>();
@@ -951,6 +951,14 @@ function Schedule({ trip }: { trip: TripPlanDetail }) {
     [trip.travelBookings],
   );
   const setEventHidden = (event: CalendarDisplayEvent, hidden: boolean) => {
+    setManuallyShownEventIds((current) => {
+      const key = tripCalendarEventKey(event);
+      const next = hidden ? current.filter((id) => id !== key) : [...new Set([...current, key])];
+      try { window.localStorage.setItem(shownStorageKey, JSON.stringify(next)); } catch {
+        // The choice still works for this view when browser storage is unavailable.
+      }
+      return next;
+    });
     setManuallyHiddenEventIds((current) => {
       const key = tripCalendarEventKey(event);
       const next = hidden
@@ -1071,13 +1079,11 @@ function Schedule({ trip }: { trip: TripPlanDetail }) {
                                 Free
                               </Badge>
                             ) : null}
-                            {birthday ? (
+                            {manuallyHidden ? (
+                              <Badge variant="secondary" className="ml-2">Hidden by you</Badge>
+                            ) : hidden ? (
                               <Badge variant="secondary" className="ml-2">
-                                Birthday · hidden automatically
-                              </Badge>
-                            ) : manuallyHidden ? (
-                              <Badge variant="secondary" className="ml-2">
-                                Hidden
+                                {birthday ? "Birthday" : "Other event"} · hidden automatically
                               </Badge>
                             ) : null}
                           </p>
@@ -1091,7 +1097,6 @@ function Schedule({ trip }: { trip: TripPlanDetail }) {
                           </p>
                         </div>
                         <div className="flex items-center gap-1">
-                          {!birthday ? (
                             <Button
                               type="button"
                               variant="ghost"
@@ -1103,9 +1108,8 @@ function Schedule({ trip }: { trip: TripPlanDetail }) {
                               ) : (
                                 <EyeOff className="mr-2 h-4 w-4" />
                               )}
-                              {hidden ? "Show" : "Hide"}
+                              {hidden ? "Restore" : "Hide"}
                             </Button>
-                          ) : null}
                           {event.htmlLink ? (
                             <Button asChild variant="ghost" size="icon">
                               <a
@@ -1132,7 +1136,9 @@ function Schedule({ trip }: { trip: TripPlanDetail }) {
           Unmatched personal events default to private, and events marked free
           do not reduce estimated availability. Hiding an event only cleans up
           this trip view; it does not change Google Calendar or the availability
-          estimate. Birthday events are hidden automatically.
+          estimate. Travel bookings, destination-city events and CRM meetings are
+          shown initially. Use Show hidden and Restore for other events. Suspected
+          phishing notifications are excluded.
         </p>
       </CardContent>
     </Card>

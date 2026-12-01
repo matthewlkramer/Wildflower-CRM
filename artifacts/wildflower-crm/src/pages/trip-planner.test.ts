@@ -8,7 +8,6 @@ import {
   filterTripsByTraveler,
   getTripCalendarDisplay,
   groupTripTravelBookings,
-  isBirthdayCalendarEvent,
   showRawOutreachDates,
   tripCalendarEventKey,
   tripPeriod,
@@ -61,6 +60,7 @@ describe("trip planner calendar display", () => {
       description: string | null;
       gcalCalendarId: string;
       gcalEventId: string;
+      tripDisplay: "relevant" | "other" | "birthday";
     }> = {},
   ) => ({
     id,
@@ -69,30 +69,16 @@ describe("trip planner calendar display", () => {
     description: null,
     gcalCalendarId: "primary",
     gcalEventId: id,
+    tripDisplay: "relevant" as "relevant" | "other" | "birthday",
     ...overrides,
-  });
-
-  it("recognizes birthday events from their calendar or text", () => {
-    expect(
-      isBirthdayCalendarEvent(
-        event("calendar", "Alex", {
-          gcalCalendarId: "addressbook#contacts@group.v.calendar.google.com",
-        }),
-      ),
-    ).toBe(true);
-    expect(isBirthdayCalendarEvent(event("summary", "Alex's Birthday"))).toBe(
-      true,
-    );
-    expect(isBirthdayCalendarEvent(event("meeting", "Lunch with Alex"))).toBe(
-      false,
-    );
   });
 
   it("hides birthdays and manually hidden events but can reveal them", () => {
     const events = [
       event("visible", "Donor meeting"),
       event("manual", "Internal hold"),
-      event("birthday", "Alex's birthday"),
+      event("birthday", "Alex's birthday", { tripDisplay: "birthday" }),
+      event("unrelated", "Unrelated event", { tripDisplay: "other" }),
       event("cancelled", "Cancelled meeting", { status: "cancelled" }),
     ];
 
@@ -101,7 +87,7 @@ describe("trip planner calendar display", () => {
       [tripCalendarEventKey(events[1])],
       false,
     );
-    expect(hidden.hiddenCount).toBe(2);
+    expect(hidden.hiddenCount).toBe(3);
     expect(hidden.events.map(({ event: item }) => item.id)).toEqual([
       "visible",
     ]);
@@ -115,6 +101,7 @@ describe("trip planner calendar display", () => {
       "visible",
       "manual",
       "birthday",
+      "unrelated",
     ]);
   });
 
@@ -132,6 +119,23 @@ describe("trip planner calendar display", () => {
         false,
       ).events,
     ).toEqual([]);
+  });
+
+  it("restores automatic hides across reloads, with manual hiding taking priority", () => {
+    const original = event("row-1", "Other meeting", { tripDisplay: "other", gcalEventId: "provider-1" });
+    const refreshed = { ...original, id: "row-2" };
+    const persisted = JSON.parse(JSON.stringify([tripCalendarEventKey(original)]));
+    expect(getTripCalendarDisplay([refreshed], [], false, persisted).events).toHaveLength(1);
+    expect(getTripCalendarDisplay([refreshed], persisted, false, persisted).events).toEqual([]);
+    // A relevant event does not override a manual Hide choice.
+    expect(getTripCalendarDisplay([{ ...refreshed, tripDisplay: "relevant" }], persisted, false).events).toEqual([]);
+    expect(getTripCalendarDisplay([refreshed], persisted, true).events[0].manuallyHidden).toBe(true);
+  });
+
+  it("can restore birthdays and separates equal provider event IDs on different calendars", () => {
+    const birthday = event("birthday", "Birthday", { tripDisplay: "birthday" });
+    const otherCalendar = { ...birthday, gcalCalendarId: "secondary" };
+    expect(getTripCalendarDisplay([birthday, otherCalendar], [], false, [tripCalendarEventKey(birthday)]).events.map(({ event }) => event.id)).toEqual(["birthday"]);
   });
 });
 

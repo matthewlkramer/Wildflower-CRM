@@ -160,6 +160,52 @@ afterAll(async () => {
 }, 60_000);
 
 describe.skipIf(!HAS_DB)("trip CRM draft priority gate", () => {
+  it("classifies only authorized trip-window events without changing availability or bookings", async () => {
+    const ids = ["private", "unrelated", "spam", "flight", "outside", "crm"].map((kind) => `${RUN}_display_${kind}`);
+    const emailId = `${RUN}_display_email`;
+    try {
+      await schema.db.insert(schema.emails).values({
+        id: emailId, personId: PERSON_IDS.top, email: `${RUN}@external.example.test`,
+      });
+      await schema.db.insert(schema.calendarEvents).values(ids.map((id, index) => ({
+        id, calendarUserId: USER_ID, gcalCalendarId: "primary", gcalEventId: id,
+        startAt: new Date(index === 4 ? "2026-10-02T14:00:00Z" : `2026-10-01T${15 + index}:00:00Z`),
+        endAt: new Date(index === 4 ? "2026-10-02T15:00:00Z" : `2026-10-01T${16 + index}:00:00Z`),
+        summary: ["Private destination event", "Unrelated event", "New voice message", "Flight UA 123", "Outside trip", "CRM appointment"][index],
+        description: index === 2 ? "Listen https://attacker.example.test/message" : null,
+        location: index === 0 ? "Priorityville, MN" : null,
+        attendeeEmails: index === 5 ? [`${RUN}@external.example.test`] : [],
+        isPrivate: index === 0,
+        status: "confirmed",
+      })));
+      const read = async () => {
+        const response = await fetch(`${baseUrl}/api/trips/${TRIP_ID}`);
+        expect(response.status).toBe(200);
+        return response.json();
+      };
+      const owner = await read();
+      expect(owner.calendarEvents.map((e: { id: string }) => e.id)).not.toContain(ids[2]);
+      expect(owner.calendarEvents.map((e: { id: string }) => e.id)).not.toContain(ids[4]);
+      expect(owner.calendarEvents).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: ids[0], tripDisplay: "relevant" }),
+        expect.objectContaining({ id: ids[1], tripDisplay: "other" }),
+        expect.objectContaining({ id: ids[3], tripDisplay: "relevant" }),
+        expect.objectContaining({ id: ids[5], tripDisplay: "relevant", crmMeetingEligible: true }),
+      ]));
+      // The spam and auto-hidden busy event still consume time.
+      expect(owner.scheduledMinutes).toBe(300);
+      expect(owner.travelBookings).toEqual(expect.arrayContaining([expect.objectContaining({ sourceId: ids[3], kind: "flight" })]));
+      auth.current = { id: `${RUN}_other_viewer`, role: "team_member" };
+      const teammate = await read();
+      expect(teammate.calendarEvents.map((e: { id: string }) => e.id)).not.toContain(ids[0]);
+      expect(teammate.scheduledMinutes).toBe(240);
+    } finally {
+      auth.current = { id: USER_ID, role: "team_member" };
+      await schema.db.delete(schema.calendarEvents).where(inArrayFn(schema.calendarEvents.id, ids));
+      await schema.db.delete(schema.emails).where(inArrayFn(schema.emails.id, [emailId]));
+    }
+  }, 30_000);
+
   it("lets an administrator restore an archived trip to the active list", async () => {
     const tripUrl = `${baseUrl}/api/trips/${TRIP_ID}`;
     const listUrl = `${baseUrl}/api/trips?travelerUserId=${USER_ID}`;

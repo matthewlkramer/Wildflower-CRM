@@ -73,6 +73,7 @@ import {
   latestInvitationBounce,
 } from "../lib/tripPlanner";
 import { deriveTripTravelBookings } from "../lib/tripTravelBookings";
+import { tripCalendarDisplayEvents } from "../lib/tripCalendarDisplay";
 import {
   extractMessageParts,
   getHeader,
@@ -897,7 +898,7 @@ export async function loadTripDetail(
     ...(await tripSummary(trip, caller.id)),
     visits,
     comments,
-    calendarEvents: events,
+    calendarEvents: tripCalendarDisplayEvents(trip, events),
     travelBookings,
     gmailEvidence,
   };

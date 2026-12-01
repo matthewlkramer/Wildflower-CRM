@@ -9520,12 +9520,29 @@ export interface CalendarEvent {
   readonly nextStepsNotNeeded?: boolean;
 }
 
+/**
+ * Display-only classification after event privacy. Other events and birthdays start hidden but are revealable; high-confidence spam is omitted. Does not affect booking derivation or availability.
+ */
+export type TripCalendarEventTripDisplay = typeof TripCalendarEventTripDisplay[keyof typeof TripCalendarEventTripDisplay];
+
+
+export const TripCalendarEventTripDisplay = {
+  relevant: 'relevant',
+  other: 'other',
+  birthday: 'birthday',
+} as const;
+
+export type TripCalendarEvent = CalendarEvent & {
+  /** Display-only classification after event privacy. Other events and birthdays start hidden but are revealable; high-confidence spam is omitted. Does not affect booking derivation or availability. */
+  readonly tripDisplay: TripCalendarEventTripDisplay;
+};
+
 export type TripPlanDetail = TripPlanSummary & {
   /** Gmail booking availability; credential refresh is allowed without CRM writes. */
   readonly gmailEvidence?: TripPlanDetailGmailEvidence;
   visits: TripVisit[];
   comments: TripComment[];
-  calendarEvents: CalendarEvent[];
+  calendarEvents: TripCalendarEvent[];
   /** Visible flight and hotel evidence derived from the traveler's synced Google Calendar and, for the traveler, synced Gmail messages. */
   readonly travelBookings: readonly TripTravelBooking[];
 };

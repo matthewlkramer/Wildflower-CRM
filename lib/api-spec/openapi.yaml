@@ -26533,7 +26533,7 @@ components:
             calendarEvents:
               {
                 type: array,
-                items: { $ref: "#/components/schemas/CalendarEvent" },
+                items: { $ref: "#/components/schemas/TripCalendarEvent" },
               }
             travelBookings:
               {
@@ -26724,6 +26724,17 @@ components:
             properties:
               id: { type: string }
               name: { type: string }
+    TripCalendarEvent:
+      allOf:
+        - { $ref: "#/components/schemas/CalendarEvent" }
+        - type: object
+          required: [tripDisplay]
+          properties:
+            tripDisplay:
+              type: string
+              enum: [relevant, other, birthday]
+              readOnly: true
+              description: "Display-only classification after event privacy. Other events and birthdays start hidden but are revealable; high-confidence spam is omitted. Does not affect booking derivation or availability."
     CalendarEvent:
       type: object
       required:

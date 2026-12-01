@@ -237,108 +237,118 @@ export const GetTripPlanResponse = zod
         }),
       ),
       calendarEvents: zod.array(
-        zod.object({
-          id: zod.string(),
-          calendarUserId: zod.string(),
-          gcalCalendarId: zod.string(),
-          gcalEventId: zod.string(),
-          startAt: zod.string().datetime({}),
-          endAt: zod.string().datetime({}).nullish(),
-          summary: zod.string().nullish(),
-          description: zod.string().nullish(),
-          location: zod.string().nullish(),
-          attendeeEmails: zod.array(zod.string()).nullish(),
-          crmMeetingEligible: zod
-            .boolean()
-            .optional()
-            .describe(
-              "At least one actual external invitee has an exact email link to an active CRM person. Titles, organization domains and attendee counts do not qualify a meeting.",
-            ),
-          inclusionReviewPending: zod
-            .boolean()
-            .optional()
-            .describe(
-              "Automatically archived by the shared inclusion rule and available in Review inclusion for persistent staff restore. Derived live; no notes or tasks are deleted.",
-            ),
-          meetingAttendees: zod
-            .array(
-              zod.object({
-                email: zod.string(),
-                name: zod.string(),
-                personId: zod.string().nullable(),
-                organizations: zod.array(
-                  zod.object({
-                    id: zod.string(),
-                    name: zod.string(),
-                  }),
+        zod
+          .object({
+            id: zod.string(),
+            calendarUserId: zod.string(),
+            gcalCalendarId: zod.string(),
+            gcalEventId: zod.string(),
+            startAt: zod.string().datetime({}),
+            endAt: zod.string().datetime({}).nullish(),
+            summary: zod.string().nullish(),
+            description: zod.string().nullish(),
+            location: zod.string().nullish(),
+            attendeeEmails: zod.array(zod.string()).nullish(),
+            crmMeetingEligible: zod
+              .boolean()
+              .optional()
+              .describe(
+                "At least one actual external invitee has an exact email link to an active CRM person. Titles, organization domains and attendee counts do not qualify a meeting.",
+              ),
+            inclusionReviewPending: zod
+              .boolean()
+              .optional()
+              .describe(
+                "Automatically archived by the shared inclusion rule and available in Review inclusion for persistent staff restore. Derived live; no notes or tasks are deleted.",
+              ),
+            meetingAttendees: zod
+              .array(
+                zod.object({
+                  email: zod.string(),
+                  name: zod.string(),
+                  personId: zod.string().nullable(),
+                  organizations: zod.array(
+                    zod.object({
+                      id: zod.string(),
+                      name: zod.string(),
+                    }),
+                  ),
+                }),
+              )
+              .optional()
+              .describe(
+                "Linked external CRM people first, then other external invitees. Staff and the calendar owner are excluded.",
+              ),
+            absentAttendeeEmails: zod
+              .array(zod.string())
+              .optional()
+              .describe(
+                "Invitees marked absent in the CRM for this physical meeting. Separate from calendar invitations; preserved across syncs.",
+              ),
+            transcriptAttendees: zod
+              .array(
+                zod.object({
+                  name: zod.string(),
+                  email: zod.string().nullable(),
+                }),
+              )
+              .optional()
+              .describe(
+                "Named transcript speakers, with a matched invitee address when there is enough evidence. Available on event detail.",
+              ),
+            organizerEmail: zod.string().nullish(),
+            status: zod.string().nullish(),
+            transparency: zod
+              .string()
+              .nullish()
+              .describe(
+                "Google Calendar transparency. `transparent` events do not reduce trip availability.",
+              ),
+            googleVisibility: zod
+              .string()
+              .nullish()
+              .describe(
+                "Google Calendar visibility (`default`, `public`, `private`, or `confidential`).",
+              ),
+            htmlLink: zod.string().nullish(),
+            isPrivate: zod.boolean(),
+            privateSetByUserId: zod.string().nullish(),
+            matchedPersonIds: zod.array(zod.string()).nullish(),
+            matchedOrganizationIds: zod.array(zod.string()).nullish(),
+            matchedHouseholdIds: zod.array(zod.string()).nullish(),
+            meetingNoteId: zod
+              .string()
+              .nullable()
+              .describe(
+                "The note linked to this physical Google Calendar event, if one exists.",
+              ),
+            linkedNoteCount: zod
+              .number()
+              .describe(
+                "Number of free-form CRM notes linked to this physical Google Calendar event.",
+              ),
+            hasMeetingNotes: zod
+              .boolean()
+              .describe(
+                "True when either a structured meeting note or a free-form CRM note is linked to this physical Google Calendar event.",
+              ),
+            hasNextSteps: zod
+              .boolean()
+              .describe(
+                "True when the linked meeting note contains at least one action item.",
+              ),
+            notesNotNeeded: zod.boolean().optional(),
+            nextStepsNotNeeded: zod.boolean().optional(),
+          })
+          .and(
+            zod.object({
+              tripDisplay: zod
+                .enum(["relevant", "other", "birthday"])
+                .describe(
+                  "Display-only classification after event privacy. Other events and birthdays start hidden but are revealable; high-confidence spam is omitted. Does not affect booking derivation or availability.",
                 ),
-              }),
-            )
-            .optional()
-            .describe(
-              "Linked external CRM people first, then other external invitees. Staff and the calendar owner are excluded.",
-            ),
-          absentAttendeeEmails: zod
-            .array(zod.string())
-            .optional()
-            .describe(
-              "Invitees marked absent in the CRM for this physical meeting. Separate from calendar invitations; preserved across syncs.",
-            ),
-          transcriptAttendees: zod
-            .array(
-              zod.object({
-                name: zod.string(),
-                email: zod.string().nullable(),
-              }),
-            )
-            .optional()
-            .describe(
-              "Named transcript speakers, with a matched invitee address when there is enough evidence. Available on event detail.",
-            ),
-          organizerEmail: zod.string().nullish(),
-          status: zod.string().nullish(),
-          transparency: zod
-            .string()
-            .nullish()
-            .describe(
-              "Google Calendar transparency. `transparent` events do not reduce trip availability.",
-            ),
-          googleVisibility: zod
-            .string()
-            .nullish()
-            .describe(
-              "Google Calendar visibility (`default`, `public`, `private`, or `confidential`).",
-            ),
-          htmlLink: zod.string().nullish(),
-          isPrivate: zod.boolean(),
-          privateSetByUserId: zod.string().nullish(),
-          matchedPersonIds: zod.array(zod.string()).nullish(),
-          matchedOrganizationIds: zod.array(zod.string()).nullish(),
-          matchedHouseholdIds: zod.array(zod.string()).nullish(),
-          meetingNoteId: zod
-            .string()
-            .nullable()
-            .describe(
-              "The note linked to this physical Google Calendar event, if one exists.",
-            ),
-          linkedNoteCount: zod
-            .number()
-            .describe(
-              "Number of free-form CRM notes linked to this physical Google Calendar event.",
-            ),
-          hasMeetingNotes: zod
-            .boolean()
-            .describe(
-              "True when either a structured meeting note or a free-form CRM note is linked to this physical Google Calendar event.",
-            ),
-          hasNextSteps: zod
-            .boolean()
-            .describe(
-              "True when the linked meeting note contains at least one action item.",
-            ),
-          notesNotNeeded: zod.boolean().optional(),
-          nextStepsNotNeeded: zod.boolean().optional(),
-        }),
+            }),
+          ),
       ),
       travelBookings: zod
         .array(
@@ -689,108 +699,118 @@ export const DraftTripVisitsResponse = zod
         }),
       ),
       calendarEvents: zod.array(
-        zod.object({
-          id: zod.string(),
-          calendarUserId: zod.string(),
-          gcalCalendarId: zod.string(),
-          gcalEventId: zod.string(),
-          startAt: zod.string().datetime({}),
-          endAt: zod.string().datetime({}).nullish(),
-          summary: zod.string().nullish(),
-          description: zod.string().nullish(),
-          location: zod.string().nullish(),
-          attendeeEmails: zod.array(zod.string()).nullish(),
-          crmMeetingEligible: zod
-            .boolean()
-            .optional()
-            .describe(
-              "At least one actual external invitee has an exact email link to an active CRM person. Titles, organization domains and attendee counts do not qualify a meeting.",
-            ),
-          inclusionReviewPending: zod
-            .boolean()
-            .optional()
-            .describe(
-              "Automatically archived by the shared inclusion rule and available in Review inclusion for persistent staff restore. Derived live; no notes or tasks are deleted.",
-            ),
-          meetingAttendees: zod
-            .array(
-              zod.object({
-                email: zod.string(),
-                name: zod.string(),
-                personId: zod.string().nullable(),
-                organizations: zod.array(
-                  zod.object({
-                    id: zod.string(),
-                    name: zod.string(),
-                  }),
+        zod
+          .object({
+            id: zod.string(),
+            calendarUserId: zod.string(),
+            gcalCalendarId: zod.string(),
+            gcalEventId: zod.string(),
+            startAt: zod.string().datetime({}),
+            endAt: zod.string().datetime({}).nullish(),
+            summary: zod.string().nullish(),
+            description: zod.string().nullish(),
+            location: zod.string().nullish(),
+            attendeeEmails: zod.array(zod.string()).nullish(),
+            crmMeetingEligible: zod
+              .boolean()
+              .optional()
+              .describe(
+                "At least one actual external invitee has an exact email link to an active CRM person. Titles, organization domains and attendee counts do not qualify a meeting.",
+              ),
+            inclusionReviewPending: zod
+              .boolean()
+              .optional()
+              .describe(
+                "Automatically archived by the shared inclusion rule and available in Review inclusion for persistent staff restore. Derived live; no notes or tasks are deleted.",
+              ),
+            meetingAttendees: zod
+              .array(
+                zod.object({
+                  email: zod.string(),
+                  name: zod.string(),
+                  personId: zod.string().nullable(),
+                  organizations: zod.array(
+                    zod.object({
+                      id: zod.string(),
+                      name: zod.string(),
+                    }),
+                  ),
+                }),
+              )
+              .optional()
+              .describe(
+                "Linked external CRM people first, then other external invitees. Staff and the calendar owner are excluded.",
+              ),
+            absentAttendeeEmails: zod
+              .array(zod.string())
+              .optional()
+              .describe(
+                "Invitees marked absent in the CRM for this physical meeting. Separate from calendar invitations; preserved across syncs.",
+              ),
+            transcriptAttendees: zod
+              .array(
+                zod.object({
+                  name: zod.string(),
+                  email: zod.string().nullable(),
+                }),
+              )
+              .optional()
+              .describe(
+                "Named transcript speakers, with a matched invitee address when there is enough evidence. Available on event detail.",
+              ),
+            organizerEmail: zod.string().nullish(),
+            status: zod.string().nullish(),
+            transparency: zod
+              .string()
+              .nullish()
+              .describe(
+                "Google Calendar transparency. `transparent` events do not reduce trip availability.",
+              ),
+            googleVisibility: zod
+              .string()
+              .nullish()
+              .describe(
+                "Google Calendar visibility (`default`, `public`, `private`, or `confidential`).",
+              ),
+            htmlLink: zod.string().nullish(),
+            isPrivate: zod.boolean(),
+            privateSetByUserId: zod.string().nullish(),
+            matchedPersonIds: zod.array(zod.string()).nullish(),
+            matchedOrganizationIds: zod.array(zod.string()).nullish(),
+            matchedHouseholdIds: zod.array(zod.string()).nullish(),
+            meetingNoteId: zod
+              .string()
+              .nullable()
+              .describe(
+                "The note linked to this physical Google Calendar event, if one exists.",
+              ),
+            linkedNoteCount: zod
+              .number()
+              .describe(
+                "Number of free-form CRM notes linked to this physical Google Calendar event.",
+              ),
+            hasMeetingNotes: zod
+              .boolean()
+              .describe(
+                "True when either a structured meeting note or a free-form CRM note is linked to this physical Google Calendar event.",
+              ),
+            hasNextSteps: zod
+              .boolean()
+              .describe(
+                "True when the linked meeting note contains at least one action item.",
+              ),
+            notesNotNeeded: zod.boolean().optional(),
+            nextStepsNotNeeded: zod.boolean().optional(),
+          })
+          .and(
+            zod.object({
+              tripDisplay: zod
+                .enum(["relevant", "other", "birthday"])
+                .describe(
+                  "Display-only classification after event privacy. Other events and birthdays start hidden but are revealable; high-confidence spam is omitted. Does not affect booking derivation or availability.",
                 ),
-              }),
-            )
-            .optional()
-            .describe(
-              "Linked external CRM people first, then other external invitees. Staff and the calendar owner are excluded.",
-            ),
-          absentAttendeeEmails: zod
-            .array(zod.string())
-            .optional()
-            .describe(
-              "Invitees marked absent in the CRM for this physical meeting. Separate from calendar invitations; preserved across syncs.",
-            ),
-          transcriptAttendees: zod
-            .array(
-              zod.object({
-                name: zod.string(),
-                email: zod.string().nullable(),
-              }),
-            )
-            .optional()
-            .describe(
-              "Named transcript speakers, with a matched invitee address when there is enough evidence. Available on event detail.",
-            ),
-          organizerEmail: zod.string().nullish(),
-          status: zod.string().nullish(),
-          transparency: zod
-            .string()
-            .nullish()
-            .describe(
-              "Google Calendar transparency. `transparent` events do not reduce trip availability.",
-            ),
-          googleVisibility: zod
-            .string()
-            .nullish()
-            .describe(
-              "Google Calendar visibility (`default`, `public`, `private`, or `confidential`).",
-            ),
-          htmlLink: zod.string().nullish(),
-          isPrivate: zod.boolean(),
-          privateSetByUserId: zod.string().nullish(),
-          matchedPersonIds: zod.array(zod.string()).nullish(),
-          matchedOrganizationIds: zod.array(zod.string()).nullish(),
-          matchedHouseholdIds: zod.array(zod.string()).nullish(),
-          meetingNoteId: zod
-            .string()
-            .nullable()
-            .describe(
-              "The note linked to this physical Google Calendar event, if one exists.",
-            ),
-          linkedNoteCount: zod
-            .number()
-            .describe(
-              "Number of free-form CRM notes linked to this physical Google Calendar event.",
-            ),
-          hasMeetingNotes: zod
-            .boolean()
-            .describe(
-              "True when either a structured meeting note or a free-form CRM note is linked to this physical Google Calendar event.",
-            ),
-          hasNextSteps: zod
-            .boolean()
-            .describe(
-              "True when the linked meeting note contains at least one action item.",
-            ),
-          notesNotNeeded: zod.boolean().optional(),
-          nextStepsNotNeeded: zod.boolean().optional(),
-        }),
+            }),
+          ),
       ),
       travelBookings: zod
         .array(
