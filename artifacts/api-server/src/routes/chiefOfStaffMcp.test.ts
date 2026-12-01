@@ -1,8 +1,12 @@
 import express from "express";
 import type { Server } from "node:http";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-const mocked=vi.hoisted(()=>({read:vi.fn()}));
+const mocked=vi.hoisted(()=>({read:vi.fn(),feedbackAdmin:vi.fn().mockResolvedValue(false),feedback:vi.fn()}));
 vi.mock("../lib/chiefOfStaffRead",()=>({readChiefOfStaffTool:mocked.read}));
+vi.mock("../lib/chiefFeedback", async importOriginal => ({
+  ...await importOriginal<typeof import("../lib/chiefFeedback")>(),
+  canUseChiefFeedback: mocked.feedbackAdmin, callChiefFeedback: mocked.feedback,
+}));
 import router,{handleChiefOfStaffRequest} from "./chiefOfStaffMcp";
 import { CHIEF_TOOLS } from "../lib/chiefOfStaffSchemas";
 import { CHIEF_WRITE_TOOLS } from "../lib/chiefOfStaffWrites";
@@ -16,10 +20,35 @@ beforeAll(async()=>{
   const address=server.address();if(!address||typeof address==="string")throw Error("No HTTP listener");
   base=`http://127.0.0.1:${address.port}/api`;
 });
-afterEach(()=>{vi.unstubAllEnvs();vi.clearAllMocks();});
+afterEach(()=>{vi.unstubAllEnvs();vi.clearAllMocks();mocked.feedbackAdmin.mockResolvedValue(false);});
 afterAll(()=>new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve())));
 const request=(method:string,params?:unknown)=>({jsonrpc:"2.0",id:1,method,params});
 describe("chief-of-staff authentication and MCP surface",()=>{
+  it("advertises feedback only for the current admin, with strict review-only schemas", async () => {
+    mocked.feedbackAdmin.mockResolvedValue(true);
+    const listed = await handleChiefOfStaffRequest(request("tools/list")) as any;
+    const tools = listed.result.tools.filter((t: {name:string}) => t.name.endsWith("_feedback"));
+    expect(tools.map((t: {name:string}) => t.name)).toEqual(["list_feedback","get_feedback","update_feedback"]);
+    expect(tools.map((t: any) => t.annotations.readOnlyHint)).toEqual([true,true,false]);
+    expect(tools.every((t: any) => t.inputSchema.additionalProperties === false)).toBe(true);
+    mocked.feedbackAdmin.mockResolvedValue(false);
+    expect((await handleChiefOfStaffRequest(request("tools/list")) as any).result.tools
+      .some((t: {name:string}) => t.name.endsWith("_feedback"))).toBe(false);
+  });
+  it("validates feedback arguments without relaxing the original report boundary", async () => {
+    for (const [name,args] of [
+      ["list_feedback",{limit:101}], ["list_feedback",{offset:-1}], ["list_feedback",{status:"closed"}],
+      ["get_feedback",{}], ["update_feedback",{id:"synthetic",fields:{}}],
+      ["update_feedback",{id:"synthetic",fields:{message:"replace report"}}],
+      ["update_feedback",{id:"synthetic",fields:{status:"deleted"}}],
+    ] as const) {
+      expect((await handleChiefOfStaffRequest(request("tools/call",{name,arguments:args})) as any).error.code).toBe(-32602);
+    }
+    expect(mocked.feedback).not.toHaveBeenCalled();
+    mocked.feedback.mockResolvedValue({rows:[],nextOffset:null});
+    await handleChiefOfStaffRequest(request("tools/call",{name:"list_feedback",_meta:{progressToken:1}}));
+    expect(mocked.feedback).toHaveBeenCalledWith("list_feedback",{status:"unresolved",limit:25,offset:0});
+  });
   it("advertises allowlisted writes with valid numeric bounds and unchanged read tools",async()=>{
     const listed=await handleChiefOfStaffRequest(request("tools/list")) as any;
     expect(listed.result.tools.map((t: {name:string})=>t.name)).toEqual([

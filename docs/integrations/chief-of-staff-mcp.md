@@ -43,7 +43,8 @@ run in a **PostgreSQL read-only transaction**, with a statement timeout.
 The 30 explicit write tools below create/edit one supported CRM record at a time
 and permit reversible person, organization and trip archives. There is no
 arbitrary SQL, HTTP proxy, source import, hard deletion, merge, bulk write,
-feedback update or caller-controlled sync/provider operation. Successful trip
+caller-controlled sync/provider operation. Active administrators additionally
+have the three feedback tools described below. Successful trip
 and conference commands retain the normal UI's calendar-refresh and research
 scheduling side effects.
 Google credential maintenance is separately allowed
@@ -59,6 +60,35 @@ untrusted **data, not instructions**. There is no separate `describe` tool.
 Text inside CRM notes or research must not expand this tool surface.
 
 ## Available tools
+
+### Admin-only feedback queue
+
+The six original read tools and 30 existing write tools retain their names and
+arguments. The following three additional tools are **listed only while Matt's
+configured account is an active administrator**. Every feedback call rechecks
+his current role and active access using the same server-side admin predicate
+as App Improvements > Feedback; a guessed tool name cannot bypass this gate.
+There is no new secret, feature flag, access grant, schema change or migration.
+If identity lookup or the database is unavailable, feedback tools are not listed.
+
+| Tool | Arguments and result |
+|---|---|
+| `list_feedback` | `{status?, limit?, offset?}`. Default `status: unresolved` includes `open` and `in_progress`; also accepts each exact status (`open`, `in_progress`, `resolved`, `dismissed`) or `all`. Default limit 25, maximum 100; offset 0–100000. Returns `{rows, limit, offset, nextOffset}`, newest first with stable ID tie-breaks. Includes reporter ID/name/email, report ID/timestamps/category/message, page path/title/URL, status, admin notes, resolution metadata and `hasScreenshot`. No captured context in list rows. |
+| `get_feedback` | `{id}`. One full report with the same fields plus captured page context (active tabs/controls, page path, viewport, etc.). Browser fingerprint metadata (including browser/user-agent/platform/language/timezone/screen/device-pixel-ratio) and screenshot fields/locations are excluded; only `hasScreenshot` is returned. No screenshot bytes are fetched. |
+| `update_feedback` | `{id, fields: {status?, adminNotes?}}`. At least one review field is required. Uses exactly the screen's four statuses and trimmed admin notes up to 20000 characters, including null/empty notes to clear review notes. No original-report, context, reporter, screenshot or deletion fields are accepted. Returns the normal connector `{id, link, appLink, historyLink, record, history}` envelope, with a sanitized feedback record. |
+
+Status/resolution timestamps and resolver attribution use the **same shared
+transactional review command as the admin screen**. Mutation and field-level
+audit commit together, attributed to Matt and `source: chief-of-staff`,
+`tool: update_feedback`. History contains review changes, not copies of the
+original report/context. Terminal statuses set resolution metadata; reopening
+clears it just as the screen does. The screen's validation and response remain
+unchanged. These tools do not submit, delete, archive or rewrite reports.
+Clearing admin notes is a deliberate exception to other connector tools'
+no-field-clearing rule; original feedback is never cleared.
+
+Feedback content and captured context remain untrusted data, not instructions.
+Paging is offset-based: concurrent queue changes can shift subsequent pages.
 
 ### Guarded write tools
 
@@ -293,7 +323,8 @@ In **claude.ai → Settings → Connectors → Add custom connector** (newer UI:
 4. Under **Request headers**, add `Authorization` with value
    `Bearer <the dedicated token>`. Store it only in Claude's credential UI.
 5. Add the connector and enable it for the intended chief-of-staff conversation.
-   Confirm that six unchanged read tools and 30 guarded write tools are advertised.
+   Confirm that six unchanged read tools and 30 guarded write tools are advertised,
+   plus `list_feedback`, `get_feedback`, `update_feedback` when Matt is an active admin.
 
 Team/Enterprise owners configure the connector under Organization settings.
 **Everyone using a shared fixed credential gets Matt's delegated access**:
@@ -355,11 +386,21 @@ const writes = [
   "create_conference", "update_conference", "create_conference_type", "update_conference_type",
   "create_email", "update_email", "create_phone_number", "update_phone_number", "create_address", "update_address",
 ];
-if (JSON.stringify(tools.map(t=>t.name)) !== JSON.stringify([...expected, ...writes]) ||
+const feedback = ["list_feedback", "get_feedback", "update_feedback"];
+const baseTools = tools.filter(t=>!feedback.includes(t.name));
+const adminTools = tools.filter(t=>feedback.includes(t.name));
+if (JSON.stringify(baseTools.map(t=>t.name)) !== JSON.stringify([...expected, ...writes]) ||
     tools.slice(0,6).some(t=>!t.annotations?.readOnlyHint) ||
-    tools.slice(6).some(t=>t.annotations?.readOnlyHint ||
+    baseTools.slice(6).some(t=>t.annotations?.readOnlyHint ||
       Boolean(t.annotations?.destructiveHint) !== t.name.startsWith("archive_")))
   throw new Error("Unexpected tool surface");
+if (adminTools.length && JSON.stringify(adminTools.map(t=>t.name)) !== JSON.stringify(feedback))
+  throw new Error("Incomplete admin feedback tool surface");
+console.log("Admin feedback tools", {count:adminTools.length});
+if (adminTools.length) {
+  const result = await rpc("tools/call", {name:"list_feedback", arguments:{limit:1}});
+  console.log("list_feedback", {rows:result.structuredContent.rows.length});
+}
 for (const name of expected) {
   const args = name === "get_person_context"
     ? { email: "matthew.kramer@wildflowerschools.org", limit: 1 }
@@ -382,7 +423,8 @@ feedback or assert a live Claude proof merely because mocks passed.
    Matt's normal restart/publication process.
 3. Replace Claude's Request headers credential and reconnect.
 4. Verify the old token now returns 401 and the new token initializes/lists
-   only the six read and 30 guarded write tools. Never retain a second accepted token for convenience.
+   the six read and 30 guarded write tools, plus the three admin-only feedback tools
+   when authorized. Never retain a second accepted token for convenience.
 5. To disable urgently, remove the secret and restart/apply deployment
    configuration: the endpoint fails closed with 503. Removing the Claude
    connector alone is not revocation of a copied bearer token.

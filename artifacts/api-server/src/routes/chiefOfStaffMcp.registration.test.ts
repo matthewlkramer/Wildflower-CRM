@@ -4,6 +4,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 const reads = vi.hoisted(() => ({ tool: vi.fn() }));
 vi.mock("../lib/chiefOfStaffRead", () => ({ readChiefOfStaffTool: reads.tool }));
+vi.mock("../lib/chiefFeedback", async importOriginal => ({
+  ...await importOriginal<typeof import("../lib/chiefFeedback")>(),
+  canUseChiefFeedback: async () => false,
+}));
 
 // Deliberately import the production router, not just chiefOfStaffMcp.
 // Removing its registration, or mounting it after an auth-gated subrouter,

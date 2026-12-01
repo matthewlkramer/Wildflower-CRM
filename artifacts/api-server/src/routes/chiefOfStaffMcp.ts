@@ -6,6 +6,7 @@ import { CHIEF_INSTRUCTIONS, CHIEF_TOOLS, chiefOfStaffSchemas, type ChiefToolNam
 import { readChiefOfStaffTool } from "../lib/chiefOfStaffRead";
 import { CHIEF_WRITE_TOOLS, chiefWriteSchemas, writeChiefOfStaffTool, type ChiefWriteName } from "../lib/chiefOfStaffWrites";
 import { ActivityMutationError } from "../lib/activityMutations";
+import { CHIEF_FEEDBACK_TOOLS, chiefFeedbackSchemas, canUseChiefFeedback, callChiefFeedback, type ChiefFeedbackName } from "../lib/chiefFeedback";
 
 export const CHIEF_MCP_PATH = "/integrations/chief-of-staff/mcp";
 const protocol = "2025-06-18";
@@ -46,14 +47,31 @@ export async function handleChiefOfStaffRequest(body: unknown) {
     instructions: CHIEF_INSTRUCTIONS,
   });
   if (request.method === "ping") return result({});
-  if (request.method === "tools/list") return result({ tools: [...CHIEF_TOOLS, ...CHIEF_WRITE_TOOLS] });
+  if (request.method === "tools/list") return result({
+    tools: [...CHIEF_TOOLS, ...CHIEF_WRITE_TOOLS, ...(await canUseChiefFeedback() ? CHIEF_FEEDBACK_TOOLS : [])],
+  });
   if (request.method !== "tools/call") return error(-32601, "Method not found");
   // MCP clients can attach request metadata (e.g. _meta.progressToken).
   // Ignore envelope extensions, not keys in the actual tool arguments.
   const params = z.object({ name: z.string(), arguments: z.unknown().optional() }).strip().safeParse(request.params);
   if (!params.success || (!Object.hasOwn(chiefOfStaffSchemas, params.data.name) &&
-    !Object.hasOwn(chiefWriteSchemas, params.data.name))) {
+    !Object.hasOwn(chiefWriteSchemas, params.data.name) && !Object.hasOwn(chiefFeedbackSchemas, params.data.name))) {
     return error(-32602, "Unknown tool or invalid parameters");
+  }
+  if (Object.hasOwn(chiefFeedbackSchemas, params.data.name)) {
+    const name = params.data.name as ChiefFeedbackName;
+    const args = chiefFeedbackSchemas[name].safeParse(params.data.arguments ?? {});
+    if (!args.success) return error(-32602, "Tool arguments failed validation");
+    try {
+      const data = await callChiefFeedback(name, args.data);
+      return result({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
+    } catch (err) {
+      return result({ isError: true, content: [{ type: "text", text:
+        err instanceof ActivityMutationError ? err.message : name === "update_feedback"
+          ? "Write could not be confirmed. Check CRM history before retrying."
+          : "Feedback access failed. Confirm Matt's active administrator access and server configuration.",
+      }] });
+    }
   }
   if (Object.hasOwn(chiefWriteSchemas, params.data.name)) {
     const name = params.data.name as ChiefWriteName;

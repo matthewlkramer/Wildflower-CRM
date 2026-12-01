@@ -12,6 +12,7 @@ import { CHIEF_WRITE_TOOLS } from "../lib/chiefOfStaffWrites";
 import { proveChiefIdentityWrites } from "../test/chiefIdentityProof";
 import { proveChiefArchivesAndTravel } from "../test/chiefTravelProof";
 import { proveChiefContactWrites } from "../test/chiefContactProof";
+import { proveChiefFeedback } from "../test/chiefFeedbackProof";
 
 const run=`chief_${Date.now()}`,matt=run+"_matt",other=run+"_other",person=run+"_person",org=run+"_org";
 const note=run+"_note",task=run+"_task",trip=run+"_trip",event=run+"_conference";
@@ -21,6 +22,9 @@ const writtenPeople:string[]=[],writtenOrgs:string[]=[],writtenRoles:string[]=[]
 const writtenTrips:string[]=[],writtenEvents:string[]=[],writtenTypes:string[]=[];
 const writtenEmails:string[]=[],writtenPhones:string[]=[],writtenAddresses:string[]=[];
 describe("guarded connector writes (isolated test data only)", () => {
+  it("exposes feedback only to active admins with bounded reads and atomic review writes", async () => {
+    await proveChiefFeedback(matt, other, run);
+  }, 30_000);
   it("authenticates every advertised write, audits changes, preserves business rules and cannot delete", async () => {
     const token = "synthetic-write-proof-only";
     vi.stubEnv("CHIEF_OF_STAFF_MCP_AUTH_TOKEN", token);

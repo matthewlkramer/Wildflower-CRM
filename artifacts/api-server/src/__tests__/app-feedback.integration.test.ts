@@ -82,6 +82,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!HAS_DB) return;
   for (const id of feedbackIds) {
+    await db.delete(schema.auditLog).where(eqFn(schema.auditLog.entityId, id));
     await db.delete(schema.appFeedback).where(eqFn(schema.appFeedback.id, id));
   }
   await db.delete(schema.users).where(eqFn(schema.users.id, REPORTER_ID));

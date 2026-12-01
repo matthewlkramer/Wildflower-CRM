@@ -6,12 +6,13 @@ import { requireAuth } from "../middlewares/requireAuth";
 import { requireAdmin } from "../lib/archive";
 import { getAppUser } from "../lib/appRequest";
 import { asyncHandler, newId } from "../lib/helpers";
+import { FeedbackStatus, UpdateFeedbackBody, saveFeedback } from "../lib/feedbackMutations";
+import { activityCommandResponse } from "../lib/chiefCommand";
 
 const router: IRouter = Router();
 router.use(requireAuth);
 
 const FeedbackCategory = z.enum(["bug", "question", "suggestion", "other"]);
-const FeedbackStatus = z.enum(["open", "in_progress", "resolved", "dismissed"]);
 const ScreenshotStatus = z.enum(["captured", "failed", "skipped"]);
 const ScreenshotUrl = z
   .string()
@@ -37,14 +38,6 @@ const ListFeedbackQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
-const UpdateFeedbackBody = z
-  .object({
-    status: FeedbackStatus.optional(),
-    adminNotes: z.string().trim().max(20_000).nullable().optional(),
-  })
-  .refine((value) => value.status !== undefined || value.adminNotes !== undefined, {
-    message: "At least one feedback field must be updated.",
-  });
 
 function parseOr400<T>(schema: z.ZodType<T>, value: unknown, res: Response): T | null {
   const parsed = schema.safeParse(value);
@@ -195,26 +188,16 @@ router.patch("/admin/feedback/:id", asyncHandler(async (req, res) => {
   const body = parseOr400(UpdateFeedbackBody, req.body, res);
   if (!body) return;
   const id = String(req.params.id ?? "");
-  const current = await db.query.appFeedback.findFirst({ where: eq(appFeedback.id, id) });
-  if (!current) {
-    res.status(404).json({ error: "not_found", message: "Feedback item not found." });
-    return;
-  }
-  const nextStatus = body.status ?? current.status;
-  const terminal = nextStatus === "resolved" || nextStatus === "dismissed";
-  const [row] = await db
-    .update(appFeedback)
-    .set({
-      ...(body.status !== undefined ? { status: body.status } : {}),
-      ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
-      resolvedByUserId: terminal ? actor.id : null,
-      resolvedAt: terminal ? new Date() : null,
-      updatedAt: new Date(),
-    })
-    .where(eq(appFeedback.id, id))
-    .returning();
-  const userMap = await usersById([row.createdByUserId, row.resolvedByUserId]);
-  res.json(serializeFeedback(row, userMap));
+  await activityCommandResponse(res, async () => {
+    // Preserve the screen's existing not-found response.
+    if (!await db.query.appFeedback.findFirst({ where: eq(appFeedback.id, id) })) {
+      res.status(404).json({ error: "not_found", message: "Feedback item not found." });
+      return;
+    }
+    const row = await saveFeedback(req, id, body);
+    const userMap = await usersById([row.createdByUserId, row.resolvedByUserId]);
+    res.json(serializeFeedback(row, userMap));
+  });
 }));
 
 export default router;
