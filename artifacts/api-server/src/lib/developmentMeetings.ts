@@ -1,3 +1,4 @@
+import { slippingMeetingStepSql } from "./meetingTaskOwnership";
 import { db } from "@workspace/db";
 import {
   developmentAgenda,
@@ -308,6 +309,25 @@ export async function createDevelopmentMeeting(
       WHERE new.meeting_id = ${id} AND new.removed_at IS NULL AND t.status IN ('open','waiting')
       ON CONFLICT (agenda_item_id, request_id) DO NOTHING
     `);
+    // Populate the next agenda through the existing create/reopen boundary,
+    // not a second scheduled proposal or task-generation pipeline.
+    const slipping = await tx.select({ id: tasks.id }).from(tasks)
+      .where(and(slippingMeetingStepSql(), sql`NOT EXISTS (
+        SELECT 1 FROM meeting_notes n JOIN calendar_events ce ON ce.id=n.calendar_event_id
+        WHERE n.id=${tasks.sourceMeetingNoteId} AND ce.is_private)`));
+    if (slipping.length) {
+      let [slot] = await tx.select().from(developmentAgenda).where(and(
+        eq(developmentAgenda.meetingId, id), eq(developmentAgenda.templateKey, "slipping-meeting-steps")));
+      if (!slot) {
+        [slot] = await tx.insert(developmentAgenda).values({
+          id: newId(), meetingId: id, templateKey: "slipping-meeting-steps",
+          title: "Meeting next steps needing review", position: firstPosition + additions.length + 1,
+        }).returning();
+      }
+      if (!slot.removedAt) await tx.insert(developmentAgendaTasks).values(slipping.map(task => ({
+        agendaItemId: slot.id, requestId: `slipping:${task.id}`, taskId: task.id,
+      }))).onConflictDoNothing();
+    }
     await refreshDevelopmentDonorLinks(tx, id);
     return id;
   });

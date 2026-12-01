@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { MeetingTaskControls } from "./meeting-task-controls";
+import { useRef, useState, type ReactNode } from "react";
 import {
   useListTasks,
   useCreateTask,
@@ -104,6 +105,8 @@ const TASK_KIND_OPTIONS: { value: TaskKind; label: string }[] = [
 ];
 
 interface PanelContext {
+  sourceMeetingNoteId?: string;
+  prepareSourceMeetingNote?: () => Promise<string>;
   personId?: string;
   organizationId?: string;
   householdId?: string;
@@ -222,6 +225,7 @@ export function TasksPanel(ctx: PanelContext) {
                     <> · Assigned to {userMap.get(t.assigneeUserId) ?? t.assigneeUserId}</>
                   ) : null}
                 </div>
+                {t.sourceMeetingNoteId && <MeetingTaskControls task={t} />}
                 <InlineEditSelect
                   label="Task type"
                   value={t.kind}
@@ -700,6 +704,8 @@ export function AddTaskDialog({
   trigger?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const submitLock = useRef(false);
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<TaskKind>("general");
   const [description, setDescription] = useState("");
@@ -715,6 +721,7 @@ export function AddTaskDialog({
   const userOpts = (users ?? []).map((u) => ({ id: u.id, label: userDisplayName(u) }));
   const create = useCreateTask({
     mutation: {
+      onSettled: () => { submitLock.current = false; setPreparing(false); },
       onSuccess: async () => {
         await queryClient.invalidateQueries({ queryKey: getListTasksQueryKey() });
         toast({ title: "Task created" });
@@ -742,7 +749,7 @@ export function AddTaskDialog({
     <Dialog
       open={open}
       onOpenChange={(v) => {
-        if (!create.isPending) {
+        if (!create.isPending && !preparing) {
           if (v) setLinks(linksFromDefault(ctx.defaultLinks));
           setOpen(v);
         }
@@ -763,11 +770,21 @@ export function AddTaskDialog({
           </DialogDescription>
         </DialogHeader>
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            if (!canSubmit) return;
+            if (!canSubmit || submitLock.current || create.isPending) return;
+            submitLock.current = true; setPreparing(true);
+            let sourceMeetingNoteId = ctx.sourceMeetingNoteId;
+            try {
+              if (!sourceMeetingNoteId && ctx.prepareSourceMeetingNote) sourceMeetingNoteId = await ctx.prepareSourceMeetingNote();
+            } catch (error) {
+              toast({ title: "Save meeting notes before adding this task", description: error instanceof Error ? error.message : String(error), variant: "destructive" });
+              submitLock.current = false; setPreparing(false);
+              return;
+            }
             create.mutate({
               data: {
+                sourceMeetingNoteId,
                 title: title.trim(),
                 kind,
                 description: description.trim() || undefined,
@@ -856,16 +873,16 @@ export function AddTaskDialog({
               type="button"
               variant="ghost"
               onClick={() => setOpen(false)}
-              disabled={create.isPending}
+              disabled={create.isPending || preparing}
             >
               Cancel
             </Button>
             <Button
               type="submit"
-              disabled={!canSubmit || create.isPending}
+              disabled={!canSubmit || create.isPending || preparing}
               data-testid="button-save-task"
             >
-              {create.isPending ? "Saving…" : "Save"}
+              {create.isPending || preparing ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>
         </form>

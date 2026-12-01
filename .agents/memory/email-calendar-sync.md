@@ -5,6 +5,20 @@ description: Grouped index of email/calendar-sync lessons — Gmail/Calendar syn
 
 ## Gmail/Calendar sync & storage
 
+- [Automatic meeting archive policy](../../docs/meeting-notes.md) — replaces the earlier confirm-before-hiding policy.
+  **Why:** on 2026-12-01 the user decided “meetings that fail the inclusion rule should be archived automatically.”
+  **How to apply:** keep it reversible, preserve meeting evidence/tasks and persistent manual restores; count historical impact before publishing. Never reinstate confirm-first behavior.
+
+- [Meeting processing review boundary](../../docs/meeting-notes.md) — manual previews stay unsaved; automatic Zoom processing may retain review-only drafts.
+  **Why:** on 2026-12-01 the user explicitly approved “Save review-only drafts.”
+  **How to apply:** that approval covers pending automatic proposals, not applying tasks/profile edits or sending mail without review.
+
+- **Domain context from the 2026-12-01 review:** the referenced Kern Family
+  Foundation meetings and Tax Working Group are external meetings.
+  **Why:** the user corrected earlier title-based internal classifications.
+  **How to apply:** inspect attendee/person links; do not treat first-name-only
+  titles as staff meetings or replace missing contact links with title exceptions.
+
 - Calendar recurring-instance bootstraps need a finite, persisted `bootstrap_time_max` beside the page cursor. Unbounded future recurrence never drains; do not recompute the horizon on each resumed page. See `calendarSync.ts` and `calendar-bootstrap-progress.integration.test.ts`.
 
 

@@ -1,9 +1,19 @@
 ---
 status: current-status
-last_verified: 2026-11-11
+last_verified: 2026-12-01
 ---
 
 # Personal dashboard
+
+## Meeting next-step ownership alerts
+
+The Open tasks card separately queries the current user's slipping meeting
+steps (overdue, or undated for seven days), using the server's shared rule
+also consumed when the weekly development agenda is created/reopened. It
+shows the total and first 25, with source meeting and follow-up drafting
+actions. Fallback-owned tasks retain an **Unassigned** review label and
+quick confirm/reassignment control. See `meeting-notes.md` for the admin
+setting, review boundary and human-run historical backfill.
 
 Customize dashboard lets each signed-in user hide and restore cards. Visibility is stored per CRM user ID in this browser's local storage; it is not synchronized between devices. The dashboard uses compact headers and meeting rows, and groups past-meeting and thank-you cards side by side on wide screens. Hidden standalone cards are unmounted, so their card-specific queries do not run; the shared dashboard summary still supplies the fiscal-year heading. New accounts retain all cards by default. Data cleanup and integrity is the former Worklists card; its contents and API-owned counts are unchanged.
 
@@ -14,6 +24,13 @@ Gifts needing thank-yous lists the viewer's ten most recent active gifts with no
 The Moves, Application/close deadlines, and Projections navigation cards are also individually available in Customize dashboard and use the same account/browser preferences.
 
 Upcoming meetings lets CRM editors archive a synced meeting for the team.
+Both meeting cards use the shared attendee-based inclusion rule documented in
+`meeting-notes.md`, not organization-domain matches or title heuristics. They
+use the same linked-person/organization and remaining-external attendee line
+as Meetings and the workspace header. Existing and newly non-qualifying meetings
+are automatically archived reversibly by that same rule. Meetings → Archived
+by rule offers persistent staff restores; adding a qualifying person email
+brings a meeting back automatically. New trip-only calendar rows do not qualify.
 The archive applies to each CRM copy of that physical event, including in
 meeting lists, activity feeds, and the meeting workspace. The dashboard offers
 Undo after archiving. Google Calendar, existing notes, and the Trip Planner

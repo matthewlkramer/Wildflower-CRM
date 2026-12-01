@@ -248,6 +248,36 @@ export const GetTripPlanResponse = zod
           description: zod.string().nullish(),
           location: zod.string().nullish(),
           attendeeEmails: zod.array(zod.string()).nullish(),
+          crmMeetingEligible: zod
+            .boolean()
+            .optional()
+            .describe(
+              "At least one actual external invitee has an exact email link to an active CRM person. Titles, organization domains and attendee counts do not qualify a meeting.",
+            ),
+          inclusionReviewPending: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Automatically archived by the shared inclusion rule and available in Review inclusion for persistent staff restore. Derived live; no notes or tasks are deleted.",
+            ),
+          meetingAttendees: zod
+            .array(
+              zod.object({
+                email: zod.string(),
+                name: zod.string(),
+                personId: zod.string().nullable(),
+                organizations: zod.array(
+                  zod.object({
+                    id: zod.string(),
+                    name: zod.string(),
+                  }),
+                ),
+              }),
+            )
+            .optional()
+            .describe(
+              "Linked external CRM people first, then other external invitees. Staff and the calendar owner are excluded.",
+            ),
           absentAttendeeEmails: zod
             .array(zod.string())
             .optional()
@@ -668,6 +698,36 @@ export const DraftTripVisitsResponse = zod
           description: zod.string().nullish(),
           location: zod.string().nullish(),
           attendeeEmails: zod.array(zod.string()).nullish(),
+          crmMeetingEligible: zod
+            .boolean()
+            .optional()
+            .describe(
+              "At least one actual external invitee has an exact email link to an active CRM person. Titles, organization domains and attendee counts do not qualify a meeting.",
+            ),
+          inclusionReviewPending: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Automatically archived by the shared inclusion rule and available in Review inclusion for persistent staff restore. Derived live; no notes or tasks are deleted.",
+            ),
+          meetingAttendees: zod
+            .array(
+              zod.object({
+                email: zod.string(),
+                name: zod.string(),
+                personId: zod.string().nullable(),
+                organizations: zod.array(
+                  zod.object({
+                    id: zod.string(),
+                    name: zod.string(),
+                  }),
+                ),
+              }),
+            )
+            .optional()
+            .describe(
+              "Linked external CRM people first, then other external invitees. Staff and the calendar owner are excluded.",
+            ),
           absentAttendeeEmails: zod
             .array(zod.string())
             .optional()

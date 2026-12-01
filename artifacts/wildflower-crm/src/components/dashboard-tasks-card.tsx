@@ -26,6 +26,7 @@ import {
 } from "@/components/dashboard-scope-toggle";
 import { useUserNameMap } from "@/components/user-picker";
 import { Check } from "lucide-react";
+import { MeetingTaskControls } from "./meeting-task-controls";
 
 const OPEN_STATUSES: TaskStatus[] = ["open", "waiting"];
 
@@ -34,6 +35,8 @@ export function DashboardTasksCard() {
   const { data: currentUser } = useGetCurrentUser();
   const userId = currentUser?.id;
   const userNames = useUserNameMap();
+  const slippingParams = { assigneeUserId: userId, slippingMeetingOnly: true, limit: 25 };
+  const slipping = useListTasks(slippingParams, { query: { enabled: Boolean(userId), queryKey: getListTasksQueryKey(slippingParams) } });
   const myParams = {
     assigneeUserId: userId,
     status: OPEN_STATUSES,
@@ -81,6 +84,15 @@ export function DashboardTasksCard() {
         />
       </CardHeader>
       <CardContent className="p-0">
+        {!!slipping.data?.pagination.total && <section className="mx-4 mb-3 rounded-md border border-amber-300 bg-amber-50/40 p-3">
+          <h3 className="text-sm font-semibold">Your slipping meeting next steps ({slipping.data.pagination.total})</h3>
+          <p className="text-xs text-muted-foreground">Overdue, or without a due date for 7 days. Included when the next weekly agenda is opened.</p>
+          <ul className="divide-y">{slipping.data.data.map(task => <li key={task.id} className="py-2 text-sm">
+            {task.title}<MeetingTaskControls task={task} />
+          </li>)}</ul>
+          {slipping.data.pagination.total > 25 && <p className="text-xs">Showing the first 25. Review your open tasks for the remainder.</p>}
+        </section>}
+        {slipping.isError && <p role="alert" className="px-4 text-sm text-destructive">Could not check slipping meeting next steps.</p>}
         <Table>
           <TableHeader>
             <TableRow>
@@ -143,6 +155,7 @@ export function DashboardTasksCard() {
                     ) : (
                       <span className="text-muted-foreground">Unassigned</span>
                     )}
+                    {task.sourceMeetingNoteId && <MeetingTaskControls task={task} />}
                   </TableCell>
                   <TableCell>{formatDueDate(task.dueDate)}</TableCell>
                   <TableCell>

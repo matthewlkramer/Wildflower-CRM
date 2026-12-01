@@ -203,6 +203,8 @@ afterAll(async () => {
     .select({ id: meetingNotes.id })
     .from(meetingNotes)
     .where(eq(meetingNotes.creatorUserId, ownerId));
+  // Meeting-sourced tasks retain their source note with a restrictive FK.
+  await db.delete(tasks).where(eq(tasks.createdByUserId, ownerId));
   if (notes.length) {
     await db.delete(developmentAgenda).where(
       inArray(
@@ -214,7 +216,6 @@ afterAll(async () => {
       .delete(meetingNotes)
       .where(eq(meetingNotes.creatorUserId, ownerId));
   }
-  await db.delete(tasks).where(eq(tasks.createdByUserId, ownerId));
   await db
     .delete(fundraisingFindingReviews)
     .where(eq(fundraisingFindingReviews.reviewedByUserId, ownerId));

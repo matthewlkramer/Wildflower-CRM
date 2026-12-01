@@ -6,6 +6,7 @@ import {
   meetingNotes,
   tasks,
   users,
+  meetingNextStepSettings,
 } from "@workspace/db/schema";
 import type {
   MeetingActionItem,
@@ -23,6 +24,9 @@ import {
   ProcessMeetingMediaBody,
   validateMeetingLinkInvariants,
   MEETING_LINK_MESSAGE,
+  ProcessMeetingNotesBody,
+  ApplyMeetingNextStepsBody,
+  UpdateMeetingNextStepSettingsBody,
 } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/requireAuth";
 import { getAppUser } from "../lib/appRequest";
@@ -39,7 +43,10 @@ import { hasUsableMeetingSummary, mergeTranscriptActionItems, staffMeetingAction
 import { meetingRelationshipContext, savedMeetingSource } from "../lib/meetingAnalysis";
 import { organizationActivityArrayScope } from "../lib/organizationActivityScope";
 import { ObjectStorageService } from "../lib/objectStorage";
-import { ActivityMutationError, auditActivityMutation, guardConnectorEdit, requireMutationActor, requireVisibleReferences, type MutationOrigin } from "../lib/activityMutations";
+import { ActivityMutationError, auditActivityMutation, guardConnectorEdit, requireMutationActor, requireVisibleReferences, saveActivityTaskInTransaction, type MutationOrigin } from "../lib/activityMutations";
+import { buildMeetingProposals, applyMeetingProposals, requireProcessableMeeting } from "../lib/meetingProcessing";
+import { meetingFallbackOwner, requireMeetingOwner, resolveMeetingOwner } from "../lib/meetingTaskOwnership";
+import { requireAdmin } from "../lib/archive";
 import { noteVisible } from "../lib/chiefOfStaffRead";
 import { activityCommandResponse } from "../lib/chiefCommand";
 import {
@@ -53,6 +60,62 @@ import {
 const router: IRouter = Router();
 router.use(requireAuth);
 const objectStorage = new ObjectStorageService();
+
+router.get("/meeting-next-step-settings", asyncHandler(async (_req, res) => {
+  await activityCommandResponse(res, async () => res.json({ assigneeUserId: (await meetingFallbackOwner()).id }));
+}));
+router.put("/meeting-next-step-settings", asyncHandler(async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const body = parseOrBadRequest(UpdateMeetingNextStepSettingsBody, req.body, res);
+  if (!body) return;
+  await activityCommandResponse(res, async () => {
+    if (!body.assigneeUserId) throw new ActivityMutationError(400, "Choose an active team member.");
+    await db.transaction(async tx => {
+      await requireMeetingOwner(tx, body.assigneeUserId!);
+      const [before] = await tx.select().from(meetingNextStepSettings).where(eq(meetingNextStepSettings.id, "singleton")).for("update");
+      const [row] = await tx.insert(meetingNextStepSettings).values({ id: "singleton", assigneeUserId: body.assigneeUserId! })
+        .onConflictDoUpdate({ target: meetingNextStepSettings.id, set: { assigneeUserId: body.assigneeUserId! } }).returning();
+      await auditActivityMutation(tx, req, "ui", "meeting_next_step_settings", before, row);
+    });
+    res.json(body);
+  });
+}));
+router.post("/meeting-notes/process", asyncHandler(async (req, res) => {
+  const body = parseOrBadRequest(ProcessMeetingNotesBody, req.body, res);
+  if (!body) return;
+  await activityCommandResponse(res, async () => {
+    const actor = getAppUser(req);
+    if (!actor || actor.role === "read_only") throw new ActivityMutationError(403, "Write access required.");
+    const [prior] = body.meetingNoteId ? await db.select().from(meetingNotes).where(eq(meetingNotes.id, body.meetingNoteId)) : [];
+    if (body.meetingNoteId && !prior) throw new ActivityMutationError(404, "Meeting note not found.");
+    const source = [body.manualNotes, body.transcript].filter(Boolean).join("\n\n");
+    if (!source.trim()) throw new ActivityMutationError(400, "Add notes or a transcript first.");
+    const links = { personIds: body.personIds ?? prior?.personIds ?? [],
+      organizationIds: body.organizationIds ?? prior?.organizationIds ?? [], householdIds: body.householdIds ?? prior?.householdIds ?? [] };
+    await db.transaction(tx => requireVisibleReferences(tx, req, links));
+    // A caller cannot remove a private event anchor by supplying different links.
+    if (prior) await requireProcessableMeeting(prior);
+    try {
+      const proposals = await buildMeetingProposals({
+        ...links, id: prior?.id, creatorUserId: prior?.creatorUserId ?? actor.id,
+        calendarEventId: prior?.calendarEventId ?? body.calendarEventId,
+        meetingDate: body.meetingDate ? new Date(body.meetingDate) : prior?.meetingDate ?? new Date(),
+      }, source, actor);
+      res.json({ proposals });
+    } catch (error) {
+      if (error instanceof ActivityMutationError) throw error;
+      throw new ActivityMutationError(503, "Meeting processing is unavailable. Your unsaved notes are unchanged; try again.");
+    }
+  });
+}));
+router.post("/meeting-notes/:id/apply-next-steps", asyncHandler(async (req, res) => {
+  const body = parseOrBadRequest(ApplyMeetingNextStepsBody, req.body, res);
+  if (!body) return;
+  await activityCommandResponse(res, async () => {
+    const note = await applyMeetingProposals(req, paramId(req), body.proposals);
+    res.json(meetingNoteResponse(note));
+  });
+}));
 
 function meetingNoteResponse(row: MeetingNote) {
   // Legacy scalar columns are retained only to backfill old-app writes.
@@ -518,6 +581,8 @@ router.post(
       if (!item) {
         return { kind: "bad_index" as const };
       }
+      if (item.kind && item.kind !== "task") throw new ActivityMutationError(400, "Review this proposal with Process notes; it is not a task.");
+      await requireProcessableMeeting(existing);
       if (item.promotedTaskId) {
         // Idempotent: return the already-promoted task instead of 400.
         const prior = await tx
@@ -538,26 +603,17 @@ router.post(
           ? `Originally assigned to: ${item.assigneeName}`
           : null,
       ].filter(Boolean) as string[];
-      const [task] = await tx
-        .insert(tasks)
-        .values({
-          id: taskId,
+      const owner = await resolveMeetingOwner(tx, body.assigneeUserId ?? item.assigneeUserId, item.assigneeName);
+      const task = await saveActivityTaskInTransaction(tx, req, {
           title: item.title,
           description: descLines.join("\n"),
-          dueDate: dueDate,
-          assigneeUserId: body.assigneeUserId ?? null,
-          createdByUserId: user.id,
-          personIds: existing.personIds.length ? existing.personIds : null,
-          organizationIds: existing.organizationIds.length
-            ? existing.organizationIds
-            : null,
-          householdIds: existing.householdIds.length
-            ? existing.householdIds
-            : null,
-        })
-        .returning();
+          dueDate: dueDate ?? undefined,
+          assigneeUserId: owner.user.id,
+          sourceMeetingNoteId: existing.id,
+          personIds: existing.personIds, organizationIds: existing.organizationIds, householdIds: existing.householdIds,
+        }, undefined, "ui", owner.assignmentNeedsReview || !!item.assignmentNeedsReview);
       const updatedItems = items.map((it, i) =>
-        i === body.index ? { ...it, promotedTaskId: taskId } : it,
+        i === body.index ? { ...it, promotedTaskId: task.id, assigneeUserId: task.assigneeUserId, assignmentNeedsReview: task.assignmentNeedsReview } : it,
       );
       await tx
         .update(meetingNotes)
@@ -666,12 +722,14 @@ router.post(
       return;
     }
     const today = new Date().toISOString().slice(0, 10);
-    const user = getAppUser(req);
+    const owner = await meetingFallbackOwner();
     res.json({
       proposals: proposals.map((proposal) => ({
         ...proposal,
-        assigneeUserId: user?.id ?? null,
-        assigneeName: user?.displayName ?? user?.email ?? null,
+        id: newId(),
+        assigneeUserId: owner.id,
+        assigneeName: owner.displayName ?? owner.email,
+        assignmentNeedsReview: true,
         assignmentDate: today,
       })),
     });

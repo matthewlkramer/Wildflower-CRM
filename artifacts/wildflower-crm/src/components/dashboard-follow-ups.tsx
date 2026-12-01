@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { useEntityFilter } from "@/lib/entity-filter-context";
+import { MeetingAttendeeLine } from "@/components/meeting-attendee-line";
 
 export function meetingNeedsFollowUp(
   event: Pick<
@@ -87,6 +88,7 @@ export function PastMeetingFollowUpsCard() {
                   {event.summary || "Untitled meeting"} ·{" "}
                   {formatDate(event.startAt)}
                 </Link>
+                <MeetingAttendeeLine event={event} />
                 <Badge variant="outline">
                   {event.hasMeetingNotes
                     ? "Next steps missing"

@@ -33,6 +33,7 @@ import { useUserNameMap } from "@/components/user-picker";
 import { useToast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
 import { Archive, Calendar, NotebookPen, Video } from "lucide-react";
+import { MeetingAttendeeLine } from "@/components/meeting-attendee-line";
 
 function extractJoinUrl(
   event: Pick<CalendarEvent, "location" | "description">,
@@ -141,11 +142,13 @@ export default function UpcomingMeetingsCard() {
         calendarUserId: userId,
         startAfter,
         startBefore,
+        crmMatchedOnly: true,
         order: "asc" as const,
         limit: 20,
       }
     : undefined;
   const teamParams = {
+    crmMatchedOnly: true,
     startAfter,
     startBefore,
     order: "asc" as const,
@@ -235,6 +238,7 @@ export default function UpcomingMeetingsCard() {
                   </TableCell>
                   <TableCell className="min-w-28 px-1.5 py-1 font-medium">
                     {event.summary?.trim() || "(no title)"}
+                    <MeetingAttendeeLine event={event} />
                     <span className="block text-xs font-normal text-muted-foreground md:hidden">
                       {userNames.get(event.calendarUserId) ?? (event.calendarUserId === userId ? "Me" : "Unknown")}
                     </span>
@@ -248,7 +252,9 @@ export default function UpcomingMeetingsCard() {
                       event={event}
                       onArchive={
                         currentUser && currentUser.role !== "read_only"
-                          ? () => archive.mutate({ id: event.id })
+                          ? () => {
+                            if (!event.inclusionReviewPending || window.confirm(`Archive “${event.summary || "Untitled meeting"}” from CRM meeting views? This is reversible; notes and Google Calendar are preserved.`)) archive.mutate({ id: event.id });
+                          }
                           : undefined
                       }
                       archivePending={archive.isPending}

@@ -1,12 +1,13 @@
 import type { Request } from "express";
 import { db } from "@workspace/db";
-import { households,interactions,organizations,people,tasks,users } from "@workspace/db/schema";
+import { households,interactions,organizations,people,tasks,users, meetingNotes, calendarEvents } from "@workspace/db/schema";
 import { and,eq,inArray,isNull } from "drizzle-orm";
 import { CreateTaskBody, UpdateTaskBody, CreateInteractionBody, UpdateInteractionBody } from "@workspace/api-zod";
 import { getAppUser, setAppUser } from "./appRequest";
 import { diffChanges, recordAudit } from "./audit";
 import { newId } from "./helpers";
 import { canSeeIdentity,getViewer } from "./identityVisibility";
+import { resolveMeetingOwner } from "./meetingTaskOwnership";
 
 export type MutationOrigin = "ui" | "chief-of-staff";
 export class ActivityMutationError extends Error {
@@ -80,21 +81,39 @@ export async function auditActivityMutation(tx: Tx, req: Request, origin: Mutati
 
 /** Shared by the session UI and MCP; mutation + field-level history are atomic. */
 export async function saveActivityTask(req: Request, input: unknown, id?: string, origin: MutationOrigin = "ui") {
+  return db.transaction(tx => saveActivityTaskInTransaction(tx, req, input, id, origin));
+}
+
+export async function saveActivityTaskInTransaction(tx: Tx, req: Request, input: unknown, id?: string, origin: MutationOrigin = "ui", assignmentNeedsReview = false) {
   const body = id ? UpdateTaskBody.parse(input) : CreateTaskBody.parse(input);
-  return db.transaction(async tx => {
     const user = await requireMutationActor(tx, req, origin);
+    if (user.role === "read_only") throw new ActivityMutationError(403, "This CRM account has read-only access.");
     const before = id ? (await tx.select().from(tasks).where(eq(tasks.id, id)).for("update"))[0] : undefined;
     if (id && !before) throw new ActivityMutationError(404, "Task not found.");
     if (origin === "chief-of-staff") {guardConnectorEdit(body, before); await requireVisibleReferences(tx,req,body);}
     const completedAt = body.status === "done"
       ? (before?.status === "done" ? before.completedAt : new Date())
       : body.status ? null : before?.completedAt ?? null;
+    const sourceMeetingNoteId = "sourceMeetingNoteId" in body && typeof body.sourceMeetingNoteId === "string" ? body.sourceMeetingNoteId : before?.sourceMeetingNoteId;
+    if (sourceMeetingNoteId && !before) {
+      const [source] = await tx.select({ note: meetingNotes, event: calendarEvents }).from(meetingNotes)
+        .leftJoin(calendarEvents, eq(calendarEvents.id, meetingNotes.calendarEventId))
+        .where(eq(meetingNotes.id, sourceMeetingNoteId));
+      if (!source || (source.event?.isPrivate && source.event.calendarUserId !== user.id))
+        throw new ActivityMutationError(404, "Source meeting is not available.");
+    }
+    const owner = sourceMeetingNoteId ? await resolveMeetingOwner(tx,
+      body.assigneeUserId !== undefined ? body.assigneeUserId : before?.assigneeUserId) : null;
+    const ownership = owner ? {
+      assigneeUserId: owner.user.id,
+      assignmentNeedsReview: assignmentNeedsReview || owner.assignmentNeedsReview ||
+        (body.assigneeUserId === undefined && !!before?.assignmentNeedsReview),
+    } : {};
     const [row] = id
-      ? await tx.update(tasks).set({ ...body, completedAt, updatedAt: new Date() }).where(eq(tasks.id, id)).returning()
-      : await tx.insert(tasks).values({ ...CreateTaskBody.parse(body), id: newId(), createdByUserId: user.id, completedAt }).returning();
+      ? await tx.update(tasks).set({ ...body, ...ownership, completedAt, updatedAt: new Date() }).where(eq(tasks.id, id)).returning()
+      : await tx.insert(tasks).values({ ...CreateTaskBody.parse(body), ...ownership, id: newId(), createdByUserId: user.id, completedAt }).returning();
     await auditActivityMutation(tx, req, origin, "task", before, row);
     return row;
-  });
 }
 
 export async function saveActivityInteraction(req: Request, input: unknown, id?: string, origin: MutationOrigin = "ui") {

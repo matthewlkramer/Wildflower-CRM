@@ -78,6 +78,7 @@ beforeAll(async () => {
   await db.insert(schema.calendarEvents).values([
     {
       id: EVENT_ID,
+      crmAdmittedAt: new Date(),
       calendarUserId: USER_ID,
       gcalCalendarId: "primary",
       gcalEventId: PHYSICAL_EVENT_ID,
@@ -142,6 +143,14 @@ beforeAll(async () => {
       isPrivate: false,
     },
   ]);
+  // These cases exercise dismissal/privacy, not failed inclusion. Give each
+  // physical fixture a real qualifying external invitee.
+  await db.insert(schema.people).values({ id: `${RUN}_matched_person`, firstName: "External", lastName: "Fixture" });
+  await db.insert(schema.emails).values({ id: `${RUN}_qualification`, personId: `${RUN}_matched_person`, email: `${RUN}@outside.example` });
+  await db.update(schema.calendarEvents).set({ attendeeEmails: [`${RUN}@outside.example`] }).where(drizzle.inArray(schema.calendarEvents.id,
+    [EVENT_ID, EVENT_COPY_ID, CONTROL_EVENT_ID, PRIVATE_EVENT_ID, BLANK_EVENT_A_ID, BLANK_EVENT_B_ID, BIRTHDAY_EVENT_ID]));
+  await db.update(schema.calendarEvents).set({ attendeeEmails: ["Tom@example.org", "turahn@example.org", `${RUN}@outside.example`] })
+    .where(drizzle.eq(schema.calendarEvents.id, EVENT_ID));
   await db.insert(schema.notes).values({
     id: BLANK_NOTE_ID,
     body: `Only legacy A has notes ${RUN}`,
@@ -157,6 +166,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!HAS_DB) return;
+  await db.delete(schema.calendarEventInclusionRestores).where(drizzle.eq(schema.calendarEventInclusionRestores.physicalEventKey, PHYSICAL_EVENT_ID));
+  await db.delete(schema.emails).where(drizzle.eq(schema.emails.id, `${RUN}_qualification`));
+  await db.delete(schema.people).where(drizzle.eq(schema.people.id, `${RUN}_matched_person`));
   await db.delete(schema.calendarEventArchives).where(
     drizzle.eq(schema.calendarEventArchives.physicalEventKey, PHYSICAL_EVENT_ID),
   );
@@ -275,12 +287,12 @@ describe.skipIf(!HAS_DB)("calendar event No notes action", () => {
     );
   });
 
-  it("suppresses birthdays from meeting lists while preserving direct source evidence", async () => {
+  it("does not silently remove existing meetings based on a birthday title", async () => {
     const events = await request(
       `/api/calendar-events?search=${encodeURIComponent(RUN)}&limit=20`,
     );
     expect(events.status).toBe(200);
-    expect(events.json.data.map((event: { id: string }) => event.id)).not.toContain(
+    expect(events.json.data.map((event: { id: string }) => event.id)).toContain(
       BIRTHDAY_EVENT_ID,
     );
 
@@ -289,14 +301,13 @@ describe.skipIf(!HAS_DB)("calendar event No notes action", () => {
     expect(sourceEvent.json.id).toBe(BIRTHDAY_EVENT_ID);
   });
 
-  it("can restrict the Meetings queue to CRM-matched events", async () => {
+  it("keeps qualifying legacy meetings visible without an archive warning", async () => {
     const events = await request(
       `/api/calendar-events?search=${encodeURIComponent(RUN)}&crmMatchedOnly=true&limit=20`,
     );
     expect(events.status).toBe(200);
-    expect(events.json.data.map((event: { id: string }) => event.id)).toEqual([
-      EVENT_ID,
-    ]);
+    expect(events.json.data.some((event: { id: string }) => [EVENT_ID, EVENT_COPY_ID].includes(event.id))).toBe(true);
+    expect(events.json.data.every((event: { inclusionReviewPending: boolean }) => !event.inclusionReviewPending)).toBe(true);
   });
 
   it("durably hides every synced copy from the notes queue", async () => {
@@ -345,7 +356,7 @@ describe.skipIf(!HAS_DB)("calendar event No notes action", () => {
         .map((event: { id: string }) => event.id)
         .sort(),
     ).toEqual(
-      [CONTROL_EVENT_ID, BLANK_EVENT_A_ID, BLANK_EVENT_B_ID].sort(),
+      [CONTROL_EVENT_ID, BLANK_EVENT_A_ID, BLANK_EVENT_B_ID, BIRTHDAY_EVENT_ID].sort(),
     );
 
     const evidence = await request(
@@ -358,6 +369,32 @@ describe.skipIf(!HAS_DB)("calendar event No notes action", () => {
           event.gcalEventId === PHYSICAL_EVENT_ID,
       ),
     ).toBe(true);
+  });
+
+  it("automatically archives nonqualifying copies and persistently restores them without touching notes", async () => {
+    await db.update(schema.people).set({ archivedAt: new Date() }).where(drizzle.eq(schema.people.id, `${RUN}_matched_person`));
+    const path = `/api/calendar-events?search=${encodeURIComponent(RUN)}&inclusionReviewOnly=true&limit=20`;
+    const before = await request(path);
+    expect(before.json.data.some((event: { id: string }) => [EVENT_ID, EVENT_COPY_ID].includes(event.id))).toBe(true);
+    const active = await request(`/api/calendar-events?search=${encodeURIComponent(RUN)}&crmMatchedOnly=true&limit=20`);
+    expect(active.json.data.some((event: { id: string }) => [EVENT_ID, EVENT_COPY_ID].includes(event.id))).toBe(false);
+    const notesBefore = await db.select().from(schema.meetingNotes).where(drizzle.inArray(schema.meetingNotes.calendarEventId, [EVENT_ID, EVENT_COPY_ID]));
+    expect((await request(`/api/calendar-events/${EVENT_ID}/archive`, { method: "POST" })).status).toBe(204);
+    expect((await request(path)).json.data.some((event: { id: string }) => [EVENT_ID, EVENT_COPY_ID].includes(event.id))).toBe(false);
+    expect(await db.select().from(schema.calendarEvents).where(drizzle.inArray(schema.calendarEvents.id, [EVENT_ID, EVENT_COPY_ID]))).toHaveLength(2);
+    const notesAfter = await db.select().from(schema.meetingNotes).where(drizzle.inArray(schema.meetingNotes.calendarEventId, [EVENT_ID, EVENT_COPY_ID]));
+    expect(notesAfter).toEqual(notesBefore);
+    expect((await request(`/api/calendar-events/${EVENT_ID}/archive`, { method: "DELETE" })).status).toBe(204);
+    // A later calendar upsert must not erase the independent staff decision.
+    await db.update(schema.calendarEvents).set({ attendeeEmails: ["Tom@example.org", "turahn@example.org"] })
+      .where(drizzle.eq(schema.calendarEvents.id, EVENT_ID));
+    expect((await request(path)).json.data.some((event: { id: string }) => [EVENT_ID, EVENT_COPY_ID].includes(event.id))).toBe(false);
+    expect((await request(`/api/calendar-events?search=${encodeURIComponent(RUN)}&crmMatchedOnly=true&limit=20`)).json.data
+      .some((event: { id: string }) => [EVENT_ID, EVENT_COPY_ID].includes(event.id))).toBe(true);
+    expect((await request(`/api/calendar-events/${EVENT_ID}/archive`, { method: "DELETE" })).status).toBe(204);
+    expect(await db.select().from(schema.calendarEventInclusionRestores)
+      .where(drizzle.eq(schema.calendarEventInclusionRestores.physicalEventKey, PHYSICAL_EVENT_ID))).toHaveLength(1);
+    await db.update(schema.people).set({ archivedAt: null }).where(drizzle.eq(schema.people.id, `${RUN}_matched_person`));
   });
 
   it("cannot dismiss a private event owned by another user", async () => {

@@ -1,3 +1,4 @@
+import { buildMeetingProposals } from "./meetingProcessing";
 import { db } from "@workspace/db";
 import {
   calendarEvents,
@@ -328,6 +329,12 @@ async function importTranscript(job: Job, owner: Owner) {
   if (!hasUsableMeetingSummary(result)) {
     throw new Error("Zoom transcript could not be summarized");
   }
+  // Automatic processing produces pending proposals only. Tasks, profile
+  // changes and email drafts still require an explicit review/apply action.
+  const processed = target.kind !== "development" ? await buildMeetingProposals({
+    ...(prior ?? links), id: prior?.id, creatorUserId: prior?.creatorUserId ?? owner.id,
+    calendarEventId: event?.id, meetingDate: event?.startAt ?? job.startedAt,
+  }, [source, transcript].filter(Boolean).join("\n\n"), (await db.select().from(users).where(eq(users.id, owner.id)))[0]) : null;
   const developmentId =
     target.kind === "development"
       ? await createDevelopmentMeeting(
@@ -385,7 +392,7 @@ async function importTranscript(job: Job, owner: Owner) {
           : result.summary,
       actionItems: mergeTranscriptActionItems(
         developmentId || !source || note?.summaryOnly ? items : staffMeetingActionItems(items),
-        result,
+        processed ? { actionItems: processed } : result,
       ),
       // Preserve staff-entered source material and apply the host's privacy
       // preference to the imported text only.

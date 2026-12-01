@@ -1,3 +1,4 @@
+import { saveActivityTaskInTransaction } from "../lib/activityMutations";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import {
@@ -489,25 +490,21 @@ router.post(
           and(eq(users.id, body.assigneeUserId), isNull(users.archivedAt)),
         );
       if (!assignee) return "assignee";
-      const [task] = await tx
-        .insert(tasks)
-        .values({
-          id: newId(),
+      const task = await saveActivityTaskInTransaction(tx, req, {
           title: body.title.trim(),
           description:
             "From the weekly development meeting.\nAgenda: " + item.title,
           assigneeUserId: assignee.id,
+          sourceMeetingNoteId: meeting.id,
           dueDate: body.dueDate,
-          createdByUserId: getAppUser(req)!.id,
-          organizationIds: item.organizationId ? [item.organizationId] : null,
-          personIds: item.personId ? [item.personId] : null,
-          householdIds: item.householdId ? [item.householdId] : null,
+          organizationIds: item.organizationId ? [item.organizationId] : undefined,
+          personIds: item.personId ? [item.personId] : undefined,
+          householdIds: item.householdId ? [item.householdId] : undefined,
           grantLeadIds:
             item.findingKind === "grant_lead" && item.findingId
               ? [item.findingId]
-              : null,
-        })
-        .returning();
+              : undefined,
+        });
       await tx
         .insert(developmentAgendaTasks)
         .values({

@@ -134,7 +134,24 @@ export type NewMeetingNote = typeof meetingNotes.$inferInsert;
  */
 export interface MeetingActionItem {
   title: string;
+  id?: string;
+  kind?: "task" | "person_update" | "organization_update" | "answer" | "email";
+  assigneeUserId?: string | null;
   assigneeName?: string | null;
+  assignmentDate?: string;
+  assignmentNeedsReview?: boolean;
+  description?: string | null;
+  targetId?: string;
+  field?: string;
+  currentValue?: string | null;
+  newValue?: string;
+  answer?: string;
+  answerEvidence?: string;
+  subject?: string;
+  body?: string;
+  recipients?: string[];
+  requiresInformation?: boolean;
+  appliedAt?: string;
   dueDate?: string | null;
   promotedTaskId?: string | null;
   staffEdited?: boolean;

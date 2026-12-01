@@ -4,6 +4,8 @@ import {
   emails,
   meetingNotes,
   organizations,
+  people,
+  peopleEntityRoles,
   users,
   zoomTranscriptJobs,
 } from "@workspace/db/schema";
@@ -14,7 +16,6 @@ import {
   runZoomTranscriptJobs,
 } from "../lib/zoomTranscripts";
 import { createDevelopmentMeeting } from "../lib/developmentMeetings";
-import { chicagoToday } from "../lib/effectiveProjectedCloseDate";
 
 const zoom = vi.hoisted(() => ({
   start: vi.fn(async (_id: string) => {}),
@@ -40,6 +41,12 @@ vi.mock("../lib/summarizeMeeting", async (importOriginal) => ({
       { title: "Send the proposal", assigneeName: null, dueDate: null },
     ],
   }),
+}));
+vi.mock("../lib/meetingProcessing", () => ({
+  buildMeetingProposals: vi.fn(async (note: { creatorUserId: string }) => [{
+    id: "pending-zoom-proposal", kind: "task", title: "Send the proposal",
+    assigneeUserId: note.creatorUserId, assigneeName: null, dueDate: null,
+  }]),
 }));
 
 const runId = "zoom-tests-" + process.pid;
@@ -81,7 +88,7 @@ async function insertInvite(isPrivate: boolean) {
     startAt: new Date(),
     status: "confirmed",
     isPrivate,
-    attendeeEmails: [donorEmail],
+    attendeeEmails: [donorEmail, `person-${donorEmail}`],
     location: "https://zoom.us/j/" + meetingId,
     summary: "Donor conversation",
   });
@@ -100,11 +107,16 @@ beforeEach(async () => {
   await db
     .insert(emails)
     .values({ id: runId, email: donorEmail, organizationId: runId });
+  // An organization address alone is not a qualifying CRM attendee.
+  await db.insert(people).values({ id: runId, firstName: "Donor", lastName: "Guest" });
+  await db.insert(emails).values({ id: `${runId}_person`, email: `person-${donorEmail}`, personId: runId });
+  await db.insert(peopleEntityRoles).values({ id: runId, personId: runId, organizationId: runId, entityType: "organization", current: "current" });
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
   await db.delete(meetingNotes).where(eq(meetingNotes.creatorUserId, runId));
   await db.delete(users).where(eq(users.id, runId));
+  await db.delete(people).where(eq(people.id, runId));
   await db.delete(organizations).where(eq(organizations.id, runId));
 });
 
@@ -149,12 +161,15 @@ it("adds drafts to the existing weekly agenda, preserving staff notes and summar
     .update(users)
     .set({ emailSyncMode: "summary_only" })
     .where(eq(users.id, runId));
-  const agendaId = await createDevelopmentMeeting(chicagoToday(), runId, true);
+  // The weekly agenda is team-wide: never share the current week with another suite.
+  const agendaId = await createDevelopmentMeeting("2099-03-02", runId, true);
   await db
     .update(meetingNotes)
     .set({ manualNotes: "Staff notes" })
     .where(eq(meetingNotes.id, agendaId));
   await started("test-weekly");
+  await db.update(zoomTranscriptJobs).set({ startedAt: new Date("2099-03-02T18:00:00Z") })
+    .where(eq(zoomTranscriptJobs.uuid, "test-weekly"));
   await runZoomTranscriptJobs();
   await ready("test-weekly");
   await runZoomTranscriptJobs();

@@ -108,11 +108,14 @@ export function hasUsableMeetingSummary(result: MeetingSummaryResult): boolean {
 }
 
 export function mergeTranscriptActionItems(
-  items: MeetingActionItem[], result: MeetingSummaryResult,
+  items: MeetingActionItem[], result: { actionItems: MeetingActionItem[] },
 ): MeetingActionItem[] {
-  const titles = new Set(items.map((item) => item.title.trim().toLowerCase()));
+  const key = (item: MeetingActionItem) => item.kind && item.kind !== "task"
+    ? JSON.stringify([item.kind, item.targetId, item.field, item.newValue, item.title.trim().toLowerCase()])
+    : item.title.trim().toLowerCase();
+  const titles = new Set(items.map(key));
   const additions = result.actionItems.filter((item) => {
-    const title = item.title.trim().toLowerCase();
+    const title = key(item);
     if (titles.has(title)) return false;
     titles.add(title);
     return true;

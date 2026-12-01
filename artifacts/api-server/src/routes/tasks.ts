@@ -3,6 +3,7 @@ import { db } from "@workspace/db";
 import { tasks, opportunitiesAndPledges } from "@workspace/db/schema";
 import {
   and,
+  getTableColumns,
   desc,
   count,
   eq,
@@ -23,6 +24,7 @@ import {
 import { requireAuth } from "../middlewares/requireAuth";
 import { getAppUser } from "../lib/appRequest";
 import { ActivityMutationError, saveActivityTask } from "../lib/activityMutations";
+import { slippingMeetingStepSql } from "../lib/meetingTaskOwnership";
 import {
   asyncHandler,
   normalizeArrayQuery,
@@ -56,6 +58,7 @@ router.get(
     if (q.status && q.status.length > 0) filters.push(inArray(tasks.status, q.status));
     if (q.kind && q.kind.length > 0) filters.push(inArray(tasks.kind, q.kind));
     if (q.assigneeUserId) filters.push(eq(tasks.assigneeUserId, q.assigneeUserId));
+    if (req.query.slippingMeetingOnly === "true") filters.push(slippingMeetingStepSql());
     if (q.createdByUserId) filters.push(eq(tasks.createdByUserId, q.createdByUserId));
     if (q.dueBefore) filters.push(lte(tasks.dueDate, q.dueBefore));
     if (q.dueAfter) filters.push(gte(tasks.dueDate, q.dueAfter));
@@ -104,7 +107,7 @@ router.get(
     // Order: nulls-last on due_date, then ascending so soonest-due rises.
     const [rows, [{ value: total } = { value: 0 }]] = await Promise.all([
       db
-        .select()
+        .select({ ...getTableColumns(tasks), slippingMeetingStep: slippingMeetingStepSql() })
         .from(tasks)
         .where(where)
         .orderBy(sql`${tasks.dueDate} ASC NULLS LAST`, desc(tasks.createdAt))
@@ -120,7 +123,7 @@ router.get(
   "/tasks/:id",
   asyncHandler(async (req, res) => {
     const row = await db
-      .select()
+      .select({ ...getTableColumns(tasks), slippingMeetingStep: slippingMeetingStepSql() })
       .from(tasks)
       .where(eq(tasks.id, paramId(req)))
       .then((r) => r[0]);

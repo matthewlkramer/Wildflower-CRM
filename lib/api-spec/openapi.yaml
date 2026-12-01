@@ -6530,6 +6530,7 @@ paths:
         - { name: grantLeadId, in: query, schema: { type: string } }
         - { name: mentionUserId, in: query, schema: { type: string } }
         - { name: assigneeUserId, in: query, schema: { type: string } }
+        - { name: slippingMeetingOnly, in: query, schema: { type: boolean } }
         - { name: createdByUserId, in: query, schema: { type: string } }
         - name: kind
           in: query
@@ -6814,6 +6815,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { description: Task proposal generation is unavailable. }
   /meeting-notes/{id}/draft-follow-up:
+    # Existing draft action is also available from meeting-origin tasks.
     post:
       operationId: draftMeetingFollowUp
       tags: [meeting-notes]
@@ -6827,6 +6829,70 @@ paths:
               { schema: { $ref: "#/components/schemas/MeetingFollowUpDraft" } }
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { description: OpenAI is not configured or unavailable. }
+  /meeting-notes/process:
+    post:
+      operationId: processMeetingNotes
+      tags: [meeting-notes]
+      summary: Preview meeting proposals without saving notes or applying changes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MeetingProcessingInput" }
+      responses:
+        "200":
+          description: Review-only proposals; nothing has been applied.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeetingNextStepsResult" }
+        "403": { description: Private meeting or read-only account. }
+        "503": { description: Processing unavailable. }
+  /meeting-notes/{id}/apply-next-steps:
+    post:
+      operationId: applyMeetingNextSteps
+      tags: [meeting-notes]
+      summary: Apply explicitly selected meeting proposals. Never sends mail.
+      parameters: [{ $ref: "#/components/parameters/IdPath" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MeetingProposalSelection" }
+      responses:
+        "200":
+          description: Updated note with applied proposal receipts.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeetingNote" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { description: Private meeting or read-only account. }
+        "409": { description: A proposed profile value changed; process the notes again. }
+  /meeting-next-step-settings:
+    get:
+      operationId: getMeetingNextStepSettings
+      tags: [meeting-notes]
+      responses:
+        "200":
+          description: Configured fallback owner.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeetingNextStepSettings" }
+    put:
+      operationId: updateMeetingNextStepSettings
+      tags: [meeting-notes]
+      summary: Admin-only fallback ownership setting.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MeetingNextStepSettings" }
+      responses:
+        "200":
+          description: Updated setting.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeetingNextStepSettings" }
+        "403": { description: Administrator access required. }
   /meeting-media/process:
     post:
       operationId: processMeetingMedia
@@ -7558,7 +7624,13 @@ paths:
             name: crmMatchedOnly,
             in: query,
             schema: { type: boolean },
-            description: "Exclude calendar events that have no matched CRM person, organization, or household. Used by the Meetings work queue; unmatched trip-calendar evidence remains stored and available elsewhere.",
+            description: "Use the shared CRM-person attendee rule plus persistent staff restore exceptions. Nonqualifying admitted meetings are automatically archived; trip-calendar evidence remains independently available.",
+          }
+        - {
+            name: inclusionReviewOnly,
+            in: query,
+            schema: { type: boolean },
+            description: "List meetings automatically archived by the inclusion rule, across all dates. Staff may restore them persistently. Manual archives are separate.",
           }
         - {
             name: startAfter,
@@ -26604,6 +26676,21 @@ components:
       required: [isPrivate]
       properties:
         isPrivate: { type: boolean }
+    MeetingAttendee:
+      type: object
+      required: [email, name, personId, organizations]
+      properties:
+        email: { type: string }
+        name: { type: string }
+        personId: { type: string, nullable: true }
+        organizations:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string }
+              name: { type: string }
     CalendarEvent:
       type: object
       required:
@@ -26630,6 +26717,19 @@ components:
         description: { type: string, nullable: true }
         location: { type: string, nullable: true }
         attendeeEmails: { type: array, items: { type: string }, nullable: true }
+        crmMeetingEligible:
+          type: boolean
+          readOnly: true
+          description: "At least one actual external invitee has an exact email link to an active CRM person. Titles, organization domains and attendee counts do not qualify a meeting."
+        inclusionReviewPending:
+          type: boolean
+          readOnly: true
+          description: "Automatically archived by the shared inclusion rule and available in Review inclusion for persistent staff restore. Derived live; no notes or tasks are deleted."
+        meetingAttendees:
+          type: array
+          readOnly: true
+          items: { $ref: "#/components/schemas/MeetingAttendee" }
+          description: "Linked external CRM people first, then other external invitees. Staff and the calendar owner are excluded."
         absentAttendeeEmails:
           type: array
           items: { type: string }
@@ -27631,6 +27731,9 @@ components:
         status: { $ref: "#/components/schemas/TaskStatus" }
         completedAt: { type: string, format: date-time, nullable: true }
         assigneeUserId: { type: string, nullable: true }
+        sourceMeetingNoteId: { type: string, nullable: true }
+        assignmentNeedsReview: { type: boolean }
+        slippingMeetingStep: { type: boolean, readOnly: true }
         createdByUserId: { type: string }
         personIds: { type: array, items: { type: string }, nullable: true }
         organizationIds:
@@ -27658,6 +27761,7 @@ components:
         kind: { $ref: "#/components/schemas/TaskKind" }
         status: { $ref: "#/components/schemas/TaskStatus" }
         assigneeUserId: { type: string }
+        sourceMeetingNoteId: { type: string }
         personIds: { type: array, items: { type: string } }
         organizationIds: { type: array, items: { type: string } }
         householdIds: { type: array, items: { type: string } }
@@ -28033,23 +28137,8 @@ components:
 
     # ─── Meeting notes ────────────────────────────────────────────────────────
     MeetingActionItem:
-      type: object
-      required: [title]
-      properties:
-        title: { type: string }
-        assigneeName:
-          {
-            type: string,
-            nullable: true,
-            description: "Free-text assignee name as extracted from the transcript.",
-          }
-        dueDate: { type: string, format: date, nullable: true }
-        promotedTaskId:
-          {
-            type: string,
-            nullable: true,
-            description: "Set after this item was promoted into a task via /promote-action-item.",
-          }
+      allOf:
+        - $ref: "#/components/schemas/MeetingNextStepProposal"
     MeetingArtifactKind:
       type: string
       enum: [handwritten_notes, audio_recording, voice_dictation]
@@ -28157,14 +28246,57 @@ components:
         pagination: { $ref: "#/components/schemas/Pagination" }
     MeetingNextStepProposal:
       type: object
-      required: [title, assignmentDate]
+      required: [title]
       properties:
-        title: { type: string }
+        id: { type: string, maxLength: 100 }
+        kind: { type: string, enum: [task, person_update, organization_update, answer, email] }
+        title: { type: string, minLength: 1, maxLength: 160 }
         assigneeUserId: { type: string, nullable: true }
         assigneeName: { type: string, nullable: true }
+        assignmentNeedsReview: { type: boolean }
         assignmentDate: { type: string, format: date }
         dueDate: { type: string, format: date, nullable: true }
-        description: { type: string, nullable: true }
+        description: { type: string, nullable: true, maxLength: 4000 }
+        evidence: { type: string, maxLength: 1500 }
+        targetId: { type: string }
+        field: { type: string }
+        currentValue: { type: string, nullable: true, maxLength: 8000 }
+        newValue: { type: string, maxLength: 8000 }
+        answer: { type: string, maxLength: 8000 }
+        answerEvidence: { type: string, maxLength: 1500 }
+        subject: { type: string, maxLength: 300 }
+        body: { type: string, maxLength: 12000 }
+        recipients: { type: array, maxItems: 30, items: { type: string } }
+        requiresInformation: { type: boolean }
+        promotedTaskId: { type: string, nullable: true }
+        appliedAt: { type: string, format: date-time }
+        staffEdited: { type: boolean }
+    MeetingNextStepSettings:
+      type: object
+      required: [assigneeUserId]
+      properties:
+        assigneeUserId: { type: string, nullable: true }
+    MeetingProcessingInput:
+      type: object
+      required: [manualNotes]
+      properties:
+        meetingNoteId: { type: string }
+        calendarEventId: { type: string }
+        meetingDate: { type: string, format: date-time }
+        manualNotes: { type: string, maxLength: 240000 }
+        transcript: { type: string, maxLength: 240000 }
+        personIds: { type: array, maxItems: 100, items: { type: string } }
+        organizationIds: { type: array, maxItems: 100, items: { type: string } }
+        householdIds: { type: array, maxItems: 100, items: { type: string } }
+    MeetingProposalSelection:
+      type: object
+      required: [proposals]
+      properties:
+        proposals:
+          type: array
+          minItems: 1
+          maxItems: 40
+          items: { $ref: "#/components/schemas/MeetingNextStepProposal" }
     MeetingNextStepsResult:
       type: object
       required: [proposals]

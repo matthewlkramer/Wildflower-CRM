@@ -1,18 +1,17 @@
 import { db } from "@workspace/db";
 import {
   calendarEvents,
-  giftsAndPayments,
   households,
-  opportunitiesAndPledges,
   organizations,
   people,
   peopleEntityRoles,
   type CalendarEvent,
 } from "@workspace/db/schema";
-import { and, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import { matchEmails } from "./emailMatcher";
 import { listEvents, type GCalEvent } from "./gcal";
 import { getValidGoogleAccessTokenForUser } from "./googleTokenStore";
+import { isCrmMeeting } from "./crmMeeting";
 import {
   ZOOM_START_WINDOW_MS,
   zoomMeetingIdFromInvite,
@@ -23,6 +22,9 @@ export async function matchZoomDonors(
   ownerEmail: string,
   date: Date,
 ) {
+  if (!(await isCrmMeeting(addresses, ownerEmail, date))) {
+    return { personIds: [], organizationIds: [], householdIds: [] };
+  }
   const match = await matchEmails(addresses, ownerEmail, date, {
     exactAddressOnly: true,
   });
@@ -65,21 +67,7 @@ export async function matchZoomDonors(
       ...contacts.flatMap((r) => (r.householdId ? [r.householdId] : [])),
     ]),
   ];
-  const [donors, funders, families] = await Promise.all([
-    contacts.length
-      ? db
-          .select({ id: people.id })
-          .from(people)
-          .where(
-            and(
-              inArray(people.id, [...activePeople]),
-              or(
-                sql`exists (select 1 from ${giftsAndPayments} where ${giftsAndPayments.individualGiverPersonId} = ${people.id} and ${giftsAndPayments.archivedAt} is null)`,
-                sql`exists (select 1 from ${opportunitiesAndPledges} where ${opportunitiesAndPledges.individualGiverPersonId} = ${people.id} and ${opportunitiesAndPledges.archivedAt} is null)`,
-              ),
-            ),
-          )
-      : [],
+  const [funders, families] = await Promise.all([
     organizationIds.length
       ? db
           .select({ id: organizations.id })
@@ -88,11 +76,6 @@ export async function matchZoomDonors(
             and(
               inArray(organizations.id, organizationIds),
               isNull(organizations.archivedAt),
-              or(
-                eq(organizations.issuesGrants, true),
-                sql`exists (select 1 from ${giftsAndPayments} where ${giftsAndPayments.organizationId} = ${organizations.id} and ${giftsAndPayments.archivedAt} is null)`,
-                sql`exists (select 1 from ${opportunitiesAndPledges} where ${opportunitiesAndPledges.organizationId} = ${organizations.id} and ${opportunitiesAndPledges.archivedAt} is null)`,
-              ),
             ),
           )
       : [],
@@ -104,32 +87,14 @@ export async function matchZoomDonors(
             and(
               inArray(households.id, householdIds),
               isNull(households.archivedAt),
-              or(
-                sql`exists (select 1 from ${giftsAndPayments} where ${giftsAndPayments.householdId} = ${households.id} and ${giftsAndPayments.archivedAt} is null)`,
-                sql`exists (select 1 from ${opportunitiesAndPledges} where ${opportunitiesAndPledges.householdId} = ${households.id} and ${opportunitiesAndPledges.archivedAt} is null)`,
-              ),
             ),
           )
       : [],
   ]);
   const confirmedOrganizations = new Set(funders.map(({ id }) => id));
   const confirmedHouseholds = new Set(families.map(({ id }) => id));
-  const peopleToLink = new Set(donors.map(({ id }) => id));
-  for (const role of roles) {
-    if (
-      activePeople.has(role.personId) &&
-      role.organizationId &&
-      confirmedOrganizations.has(role.organizationId)
-    ) {
-      peopleToLink.add(role.personId);
-    }
-  }
-  for (const contact of contacts) {
-    if (contact.householdId && confirmedHouseholds.has(contact.householdId))
-      peopleToLink.add(contact.id);
-  }
   return {
-    personIds: [...peopleToLink],
+    personIds: [...activePeople],
     organizationIds: [...confirmedOrganizations],
     householdIds: [...confirmedHouseholds],
   };

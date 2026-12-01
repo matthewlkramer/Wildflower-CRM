@@ -1,5 +1,8 @@
 import { calendarEvents } from "@workspace/db/schema";
 import { getTableColumns, or, eq, sql, type SQL } from "drizzle-orm";
+import { crmMeetingEligibleSql, meetingAttendeesSql, meetingInclusionReviewSql } from "./crmMeeting";
+import { calendarEventPhysicalKeySql } from "./calendarEventIdentity";
+export { calendarEventPhysicalKeySql } from "./calendarEventIdentity";
 
 export function calendarEventVisibleToCaller(callerId: string): SQL {
   return or(
@@ -16,13 +19,6 @@ export function calendarEventVisibleToCaller(callerId: string): SQL {
  * treated as equal: doing so makes every such calendar row look like the same
  * meeting. Those rows deliberately fall back to their CRM row id instead.
  */
-export function calendarEventPhysicalKeySql(): SQL<string> {
-  return sql<string>`CASE
-    WHEN NULLIF(BTRIM(${calendarEvents.gcalEventId}), '') IS NOT NULL
-      THEN BTRIM(${calendarEvents.gcalEventId})
-    ELSE 'crm:' || ${calendarEvents.id}
-  END`;
-}
 
 export function calendarEventDismissalKey(event: {
   id: string;
@@ -47,6 +43,9 @@ export function calendarEventSelection() {
 
   return {
     ...getTableColumns(calendarEvents),
+    crmMeetingEligible: crmMeetingEligibleSql().as("crmMeetingEligible"),
+    inclusionReviewPending: meetingInclusionReviewSql().as("inclusionReviewPending"),
+    meetingAttendees: meetingAttendeesSql().as("meetingAttendees"),
     absentAttendeeEmails: sql<string[]>`ARRAY(
       SELECT a.email_address FROM calendar_event_attendance a
       WHERE a.physical_event_key = ${calendarEventPhysicalKeySql()} AND a.absent

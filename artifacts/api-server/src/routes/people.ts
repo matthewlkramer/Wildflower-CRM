@@ -814,7 +814,7 @@ export async function createPersonCommand(req: Request, res: Response, origin: M
 }
 router.post("/people", asyncHandler((req, res) => activityCommandResponse(res, () => createPersonCommand(req, res))));
 
-export async function updatePersonCommand(req: Request, res: Response, origin: MutationOrigin = "ui") {
+export async function updatePersonCommand(req: Request, res: Response, origin: MutationOrigin = "ui", expected?: { field: string; value: unknown }) {
     if (
       typeof req.body?.newsletter === "boolean" &&
       getAppUser(req)?.role === "read_only"
@@ -856,6 +856,8 @@ export async function updatePersonCommand(req: Request, res: Response, origin: M
       await requireMutationActor(tx, req, origin);
       if(origin==="chief-of-staff") await requireVisibleReferences(tx,req,body);
       const [auditBefore] = await tx.select().from(people).where(eq(people.id,id)).for("update");
+      if (expected && (!auditBefore || (auditBefore as unknown as Record<string, unknown>)[expected.field] !== expected.value))
+        throw new ActivityMutationError(409, "This profile value changed. Review the current record before applying the proposal.");
       if (origin === "chief-of-staff") {
         if (!auditBefore || auditBefore.archivedAt || !canSeeIdentity(auditBefore,getViewer(req))) throw new ActivityMutationError(404,"Person not found.");
         guardConnectorEdit(body,auditBefore);

@@ -464,6 +464,10 @@ a GIN index. Query with array operators (`@>`, `&&`, `<@`), **never**
   and normalized invitee email. Calendar sync retains the original invitation
   list and never overwrites attendance. Visible meeting viewers can mark or
   undo absence; private meetings retain their existing visibility boundary.
+- `calendar_event_inclusion_restores` records explicit staff restore exceptions
+  keyed to physical meetings. Automatic inclusion archives are derived live,
+  not another stored status; qualification changes restore them immediately.
+  Manual archives remain independent and clear the exception when reapplied.
 - `calendar_event_archives` records a team archive keyed by physical event
   identity. CRM meeting reads exclude matching copies. The synced rows remain
   the Google Calendar evidence used for travel availability.
@@ -479,6 +483,11 @@ a GIN index. Query with array operators (`@>`, `&&`, `<@`), **never**
   `household_ids` arrays (no primary contact); calendar-anchored notes may have
   no CRM association yet. Legacy scalar contact columns remain only for the
   idempotent 0272 release backfill and are not used by the application.
+  Meeting-sourced `tasks` retain `source_meeting_note_id`, require an active
+  assignee through the shared task command, and mark fallback assignments with
+  `assignment_needs_review`. The singleton `meeting_next_step_settings` stores
+  the administrator-selected fallback owner. Pending processing proposals remain
+  on `meeting_notes.action_items`; they are not another task/proposal table.
 - `email_proposals` — one actionable AI signal per row (job change, bounce,
   signature update, grant opportunity, thank-you acknowledgment, …).
 - `email_intel_prompts` — versioned, admin-editable review prompts per

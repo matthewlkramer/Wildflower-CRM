@@ -9446,6 +9446,18 @@ export interface TripComment {
   createdAt: string;
 }
 
+export type MeetingAttendeeOrganizationsItem = {
+  id: string;
+  name: string;
+};
+
+export interface MeetingAttendee {
+  email: string;
+  name: string;
+  personId: string | null;
+  organizations: MeetingAttendeeOrganizationsItem[];
+}
+
 export type CalendarEventTranscriptAttendeesItem = {
   name: string;
   email: string | null;
@@ -9462,6 +9474,12 @@ export interface CalendarEvent {
   description?: string | null;
   location?: string | null;
   attendeeEmails?: string[] | null;
+  /** At least one actual external invitee has an exact email link to an active CRM person. Titles, organization domains and attendee counts do not qualify a meeting. */
+  readonly crmMeetingEligible?: boolean;
+  /** Automatically archived by the shared inclusion rule and available in Review inclusion for persistent staff restore. Derived live; no notes or tasks are deleted. */
+  readonly inclusionReviewPending?: boolean;
+  /** Linked external CRM people first, then other external invitees. Staff and the calendar owner are excluded. */
+  readonly meetingAttendees?: readonly MeetingAttendee[];
   /** Invitees marked absent in the CRM for this physical meeting. Separate from calendar invitations; preserved across syncs. */
   readonly absentAttendeeEmails?: readonly string[];
   /** Named transcript speakers, with a matched invitee address when there is enough evidence. Available on event detail. */
@@ -10079,6 +10097,9 @@ export interface Task {
   status: TaskStatus;
   completedAt?: string | null;
   assigneeUserId?: string | null;
+  sourceMeetingNoteId?: string | null;
+  assignmentNeedsReview?: boolean;
+  readonly slippingMeetingStep?: boolean;
   createdByUserId: string;
   personIds?: string[] | null;
   organizationIds?: string[] | null;
@@ -10355,6 +10376,7 @@ export interface CreateTaskBody {
   kind?: TaskKind;
   status?: TaskStatus;
   assigneeUserId?: string;
+  sourceMeetingNoteId?: string;
   personIds?: string[];
   organizationIds?: string[];
   householdIds?: string[];
@@ -10592,14 +10614,58 @@ export interface DevelopmentAgendaItem {
   tasks: Task[];
 }
 
-export interface MeetingActionItem {
+export type MeetingNextStepProposalKind = typeof MeetingNextStepProposalKind[keyof typeof MeetingNextStepProposalKind];
+
+
+export const MeetingNextStepProposalKind = {
+  task: 'task',
+  person_update: 'person_update',
+  organization_update: 'organization_update',
+  answer: 'answer',
+  email: 'email',
+} as const;
+
+export interface MeetingNextStepProposal {
+  /** @maxLength 100 */
+  id?: string;
+  kind?: MeetingNextStepProposalKind;
+  /**
+   * @minLength 1
+   * @maxLength 160
+   */
   title: string;
-  /** Free-text assignee name as extracted from the transcript. */
+  assigneeUserId?: string | null;
   assigneeName?: string | null;
+  assignmentNeedsReview?: boolean;
+  assignmentDate?: string;
   dueDate?: string | null;
-  /** Set after this item was promoted into a task via /promote-action-item. */
+  /** @maxLength 4000 */
+  description?: string | null;
+  /** @maxLength 1500 */
+  evidence?: string;
+  targetId?: string;
+  field?: string;
+  /** @maxLength 8000 */
+  currentValue?: string | null;
+  /** @maxLength 8000 */
+  newValue?: string;
+  /** @maxLength 8000 */
+  answer?: string;
+  /** @maxLength 1500 */
+  answerEvidence?: string;
+  /** @maxLength 300 */
+  subject?: string;
+  /** @maxLength 12000 */
+  body?: string;
+  /** @maxItems 30 */
+  recipients?: string[];
+  requiresInformation?: boolean;
   promotedTaskId?: string | null;
+  appliedAt?: string;
+  staffEdited?: boolean;
 }
+
+export type MeetingActionItem = MeetingNextStepProposal;
 
 export type MeetingArtifactKind = typeof MeetingArtifactKind[keyof typeof MeetingArtifactKind];
 
@@ -10911,13 +10977,32 @@ export interface MeetingNoteList {
   pagination: Pagination;
 }
 
-export interface MeetingNextStepProposal {
-  title: string;
-  assigneeUserId?: string | null;
-  assigneeName?: string | null;
-  assignmentDate: string;
-  dueDate?: string | null;
-  description?: string | null;
+export interface MeetingNextStepSettings {
+  assigneeUserId: string | null;
+}
+
+export interface MeetingProcessingInput {
+  meetingNoteId?: string;
+  calendarEventId?: string;
+  meetingDate?: string;
+  /** @maxLength 240000 */
+  manualNotes: string;
+  /** @maxLength 240000 */
+  transcript?: string;
+  /** @maxItems 100 */
+  personIds?: string[];
+  /** @maxItems 100 */
+  organizationIds?: string[];
+  /** @maxItems 100 */
+  householdIds?: string[];
+}
+
+export interface MeetingProposalSelection {
+  /**
+   * @minItems 1
+   * @maxItems 40
+   */
+  proposals: MeetingNextStepProposal[];
 }
 
 export interface MeetingNextStepsResult {
@@ -13639,6 +13724,7 @@ giftId?: string;
 grantLeadId?: string;
 mentionUserId?: string;
 assigneeUserId?: string;
+slippingMeetingOnly?: boolean;
 createdByUserId?: string;
 kind?: TaskKind[];
 status?: TaskStatus[];
@@ -13782,9 +13868,13 @@ householdId?: string;
  */
 excludeNotesNotNeeded?: boolean;
 /**
- * Exclude calendar events that have no matched CRM person, organization, or household. Used by the Meetings work queue; unmatched trip-calendar evidence remains stored and available elsewhere.
+ * Use the shared CRM-person attendee rule plus persistent staff restore exceptions. Nonqualifying admitted meetings are automatically archived; trip-calendar evidence remains independently available.
  */
 crmMatchedOnly?: boolean;
+/**
+ * List meetings automatically archived by the inclusion rule, across all dates. Staff may restore them persistently. Manual archives are separate.
+ */
+inclusionReviewOnly?: boolean;
 /**
  * Only events with startAt >= this timestamp.
  */

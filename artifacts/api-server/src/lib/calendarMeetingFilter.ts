@@ -3,10 +3,11 @@ import { calendarMeetingFilters } from "@workspace/db/schema";
 import type { GCalEvent } from "./gcal";
 
 /**
- * Group-meeting suppression helpers.
+ * Legacy group-meeting configuration compatibility.
  *
  * `shouldSuppressMeeting` is a pure function so it can be unit-tested
- * without a DB connection. `loadMeetingFilterConfig` fetches (and
+ * without a DB connection. It is NOT used for live meeting inclusion;
+ * crmMeeting.ts is the authority. `loadMeetingFilterConfig` fetches (and
  * auto-provisions, if missing) the singleton config row.
  */
 
@@ -42,6 +43,7 @@ export const DEFAULT_MEETING_FILTER_CONFIG: MeetingFilterConfig = {
  *      (case-insensitive, substring match), OR
  *   2. The total attendee list length meets or exceeds the configured cutoff.
  */
+/** @deprecated Compatibility only. Never use titles/counts for CRM inclusion. */
 export function shouldSuppressMeeting(
   event: GCalEvent,
   config: MeetingFilterConfig,

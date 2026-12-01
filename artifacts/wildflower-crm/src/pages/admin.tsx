@@ -127,6 +127,7 @@ import { useToast } from "@/hooks/use-toast";
 import { partitionFiscalYears } from "@/lib/dropdownVisibility";
 import { formatEnum } from "@/lib/format";
 import AdminUsers from "@/pages/admin-users";
+import { MeetingNextStepSetting } from "@/components/meeting-next-step-setting";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -220,6 +221,7 @@ export default function Admin() {
 
         {isAdmin && (
           <TabsContent value="users" className="space-y-8">
+            <MeetingNextStepSetting />
             <AdminUsers embedded />
             <div id="reassign-owner">
               <ReassignOwnerSection />
@@ -1686,11 +1688,12 @@ function CalendarMeetingFiltersSection() {
   return (
     <Card data-testid="admin-meeting-filters-section">
       <CardHeader>
-        <CardTitle>Group-meeting suppression</CardTitle>
+        <CardTitle>Legacy group-meeting settings</CardTitle>
         <CardDescription>
-          Calendar events matching these title keywords, or with ≥ the attendee
-          cutoff, are skipped during calendar sync — they won't appear on donor
-          timelines.
+          These historical settings no longer decide meeting inclusion. A meeting
+          needs an external attendee linked to an active CRM person, regardless
+          of title or attendee count. Review existing exceptions in Meetings →
+          Review inclusion before archiving them.
         </CardDescription>
       </CardHeader>
       <CardContent>

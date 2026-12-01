@@ -32,6 +32,8 @@ import {
 } from "lucide-react";
 import { useBrowserPreference } from "@/hooks/use-browser-preference";
 import { useToast } from "@/hooks/use-toast";
+import { MeetingAttendeeLine } from "@/components/meeting-attendee-line";
+import { MeetingInclusionReviewAction } from "@/components/meeting-inclusion-review-action";
 
 export const MEETING_HISTORY_DAYS = 60;
 
@@ -111,6 +113,7 @@ function StatusBadge({
   event: CalendarEvent;
   future: boolean;
 }) {
+  if (event.inclusionReviewPending) return <Badge variant="secondary">Archived by rule</Badge>;
   if (event.hasMeetingNotes && event.hasNextSteps) {
     return (
       <Badge className="gap-1 bg-emerald-700">
@@ -161,6 +164,7 @@ function MeetingRow({
         <p className="mt-1 text-sm text-muted-foreground">
           {meetingDate(event)} · {staffNames || "Unknown team member"}
         </p>
+        <MeetingAttendeeLine event={event} />
         {event.location ? (
           <p className="mt-1 truncate text-xs text-muted-foreground">
             {event.location}
@@ -168,6 +172,7 @@ function MeetingRow({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        <MeetingInclusionReviewAction event={event} />
         {event.htmlLink ? (
           <Button asChild variant="outline" size="sm">
             <a href={event.htmlLink} target="_blank" rel="noreferrer">
@@ -209,6 +214,7 @@ export default function MeetingsPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [tab, setTab] = useState("history");
+  const [reviewPage, setReviewPage] = useState(1);
   const [search, setSearch] = useState("");
   const { data: viewer } = useGetCurrentUser();
   const [ownerId, setOwnerId] = useBrowserPreference(
@@ -257,6 +263,18 @@ export default function MeetingsPage() {
       },
     },
   );
+  const reviewParams = {
+      search: search.trim() || undefined,
+      calendarUserId: ownerId === "all" ? undefined : ownerId,
+      inclusionReviewOnly: true,
+      limit: 100,
+      page: reviewPage,
+      order: "desc" as const,
+    };
+  const review = useListCalendarEvents(
+    reviewParams,
+    { query: { enabled: tab === "review", queryKey: getListCalendarEventsQueryKey(reviewParams) } },
+  );
   const dismissNotes = useDismissCalendarEventNotes({
     mutation: {
       onSuccess: () => {
@@ -286,9 +304,9 @@ export default function MeetingsPage() {
     (event) => event.hasMeetingNotes && !event.hasNextSteps,
   ).length;
 
-  const rows = tab === "future" ? futureRows : historyRows;
-  const loading = tab === "future" ? future.isLoading : history.isLoading;
-  const failed = tab === "future" ? future.isError : history.isError;
+  const rows = tab === "review" ? review.data?.data ?? [] : tab === "future" ? futureRows : historyRows;
+  const loading = tab === "review" ? review.isLoading : tab === "future" ? future.isLoading : history.isLoading;
+  const failed = tab === "review" ? review.isError : tab === "future" ? future.isError : history.isError;
 
   return (
     <div className="space-y-6">
@@ -364,9 +382,15 @@ export default function MeetingsPage() {
         <TabsList>
           <TabsTrigger value="history">Meeting history · 60 days</TabsTrigger>
           <TabsTrigger value="future">Future meetings</TabsTrigger>
+          <TabsTrigger value="review">Archived by rule</TabsTrigger>
         </TabsList>
-        {(["history", "future"] as const).map((value) => (
+        {(["history", "future", "review"] as const).map((value) => (
           <TabsContent key={value} value={value}>
+            {value === "review" ? <p className="my-3 text-sm text-muted-foreground">
+              These meetings were archived automatically because no external invitee links to an active CRM person.
+              Notes, attendees, links and tasks are unchanged. Restore keeps a meeting visible on future syncs.
+              Meetings return automatically if a qualifying person email is added.
+            </p> : null}
             <Card>
               <CardContent className="p-0">
                 {loading ? (
@@ -398,6 +422,11 @@ export default function MeetingsPage() {
                 )}
               </CardContent>
             </Card>
+            {value === "review" ? <div className="mt-3 flex items-center gap-3">
+              <Button variant="outline" disabled={reviewPage <= 1} onClick={() => setReviewPage((page) => page - 1)}>Previous</Button>
+              <span className="text-sm">Page {reviewPage} · {review.data?.pagination.total ?? 0} meetings</span>
+              <Button variant="outline" disabled={reviewPage * 100 >= (review.data?.pagination.total ?? 0)} onClick={() => setReviewPage((page) => page + 1)}>Next</Button>
+            </div> : null}
           </TabsContent>
         ))}
       </Tabs>

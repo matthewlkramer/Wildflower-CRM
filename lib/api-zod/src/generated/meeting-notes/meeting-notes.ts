@@ -26,6 +26,30 @@ export const ListMeetingNotesQueryParams = zod.object({
   "page": zod.coerce.number().min(1).default(listMeetingNotesQueryPageDefault)
 })
 
+export const listMeetingNotesResponseDataItemActionItemsItemOneIdMax = 100;
+
+export const listMeetingNotesResponseDataItemActionItemsItemOneTitleMax = 160;
+
+export const listMeetingNotesResponseDataItemActionItemsItemOneDescriptionMax = 4000;
+
+export const listMeetingNotesResponseDataItemActionItemsItemOneEvidenceMax = 1500;
+
+export const listMeetingNotesResponseDataItemActionItemsItemOneCurrentValueMax = 8000;
+
+export const listMeetingNotesResponseDataItemActionItemsItemOneNewValueMax = 8000;
+
+export const listMeetingNotesResponseDataItemActionItemsItemOneAnswerMax = 8000;
+
+export const listMeetingNotesResponseDataItemActionItemsItemOneAnswerEvidenceMax = 1500;
+
+export const listMeetingNotesResponseDataItemActionItemsItemOneSubjectMax = 300;
+
+export const listMeetingNotesResponseDataItemActionItemsItemOneBodyMax = 12000;
+
+export const listMeetingNotesResponseDataItemActionItemsItemOneRecipientsMax = 30;
+
+
+
 export const ListMeetingNotesResponse = zod.object({
   "data": zod.array(zod.object({
   "id": zod.string(),
@@ -37,10 +61,29 @@ export const ListMeetingNotesResponse = zod.object({
   "summaryOnly": zod.boolean().describe('Snapshot of the creator\'s email_sync_mode at create time. When true, the raw transcript was dropped pre-insert.'),
   "aiSummary": zod.string().nullish(),
   "actionItems": zod.array(zod.object({
-  "title": zod.string(),
-  "assigneeName": zod.string().nullish().describe('Free-text assignee name as extracted from the transcript.'),
+  "id": zod.string().max(listMeetingNotesResponseDataItemActionItemsItemOneIdMax).optional(),
+  "kind": zod.enum(['task', 'person_update', 'organization_update', 'answer', 'email']).optional(),
+  "title": zod.string().min(1).max(listMeetingNotesResponseDataItemActionItemsItemOneTitleMax),
+  "assigneeUserId": zod.string().nullish(),
+  "assigneeName": zod.string().nullish(),
+  "assignmentNeedsReview": zod.boolean().optional(),
+  "assignmentDate": zod.string().date().optional(),
   "dueDate": zod.string().date().nullish(),
-  "promotedTaskId": zod.string().nullish().describe('Set after this item was promoted into a task via \/promote-action-item.')
+  "description": zod.string().max(listMeetingNotesResponseDataItemActionItemsItemOneDescriptionMax).nullish(),
+  "evidence": zod.string().max(listMeetingNotesResponseDataItemActionItemsItemOneEvidenceMax).optional(),
+  "targetId": zod.string().optional(),
+  "field": zod.string().optional(),
+  "currentValue": zod.string().max(listMeetingNotesResponseDataItemActionItemsItemOneCurrentValueMax).nullish(),
+  "newValue": zod.string().max(listMeetingNotesResponseDataItemActionItemsItemOneNewValueMax).optional(),
+  "answer": zod.string().max(listMeetingNotesResponseDataItemActionItemsItemOneAnswerMax).optional(),
+  "answerEvidence": zod.string().max(listMeetingNotesResponseDataItemActionItemsItemOneAnswerEvidenceMax).optional(),
+  "subject": zod.string().max(listMeetingNotesResponseDataItemActionItemsItemOneSubjectMax).optional(),
+  "body": zod.string().max(listMeetingNotesResponseDataItemActionItemsItemOneBodyMax).optional(),
+  "recipients": zod.array(zod.string()).max(listMeetingNotesResponseDataItemActionItemsItemOneRecipientsMax).optional(),
+  "requiresInformation": zod.boolean().optional(),
+  "promotedTaskId": zod.string().nullish(),
+  "appliedAt": zod.string().datetime({}).optional(),
+  "staffEdited": zod.boolean().optional()
 })).nullish(),
   "artifacts": zod.array(zod.object({
   "id": zod.string(),
@@ -107,6 +150,30 @@ export const GetMeetingNoteParams = zod.object({
   "id": zod.coerce.string()
 })
 
+export const getMeetingNoteResponseActionItemsItemOneIdMax = 100;
+
+export const getMeetingNoteResponseActionItemsItemOneTitleMax = 160;
+
+export const getMeetingNoteResponseActionItemsItemOneDescriptionMax = 4000;
+
+export const getMeetingNoteResponseActionItemsItemOneEvidenceMax = 1500;
+
+export const getMeetingNoteResponseActionItemsItemOneCurrentValueMax = 8000;
+
+export const getMeetingNoteResponseActionItemsItemOneNewValueMax = 8000;
+
+export const getMeetingNoteResponseActionItemsItemOneAnswerMax = 8000;
+
+export const getMeetingNoteResponseActionItemsItemOneAnswerEvidenceMax = 1500;
+
+export const getMeetingNoteResponseActionItemsItemOneSubjectMax = 300;
+
+export const getMeetingNoteResponseActionItemsItemOneBodyMax = 12000;
+
+export const getMeetingNoteResponseActionItemsItemOneRecipientsMax = 30;
+
+
+
 export const GetMeetingNoteResponse = zod.object({
   "id": zod.string(),
   "title": zod.string().nullish(),
@@ -117,10 +184,29 @@ export const GetMeetingNoteResponse = zod.object({
   "summaryOnly": zod.boolean().describe('Snapshot of the creator\'s email_sync_mode at create time. When true, the raw transcript was dropped pre-insert.'),
   "aiSummary": zod.string().nullish(),
   "actionItems": zod.array(zod.object({
-  "title": zod.string(),
-  "assigneeName": zod.string().nullish().describe('Free-text assignee name as extracted from the transcript.'),
+  "id": zod.string().max(getMeetingNoteResponseActionItemsItemOneIdMax).optional(),
+  "kind": zod.enum(['task', 'person_update', 'organization_update', 'answer', 'email']).optional(),
+  "title": zod.string().min(1).max(getMeetingNoteResponseActionItemsItemOneTitleMax),
+  "assigneeUserId": zod.string().nullish(),
+  "assigneeName": zod.string().nullish(),
+  "assignmentNeedsReview": zod.boolean().optional(),
+  "assignmentDate": zod.string().date().optional(),
   "dueDate": zod.string().date().nullish(),
-  "promotedTaskId": zod.string().nullish().describe('Set after this item was promoted into a task via \/promote-action-item.')
+  "description": zod.string().max(getMeetingNoteResponseActionItemsItemOneDescriptionMax).nullish(),
+  "evidence": zod.string().max(getMeetingNoteResponseActionItemsItemOneEvidenceMax).optional(),
+  "targetId": zod.string().optional(),
+  "field": zod.string().optional(),
+  "currentValue": zod.string().max(getMeetingNoteResponseActionItemsItemOneCurrentValueMax).nullish(),
+  "newValue": zod.string().max(getMeetingNoteResponseActionItemsItemOneNewValueMax).optional(),
+  "answer": zod.string().max(getMeetingNoteResponseActionItemsItemOneAnswerMax).optional(),
+  "answerEvidence": zod.string().max(getMeetingNoteResponseActionItemsItemOneAnswerEvidenceMax).optional(),
+  "subject": zod.string().max(getMeetingNoteResponseActionItemsItemOneSubjectMax).optional(),
+  "body": zod.string().max(getMeetingNoteResponseActionItemsItemOneBodyMax).optional(),
+  "recipients": zod.array(zod.string()).max(getMeetingNoteResponseActionItemsItemOneRecipientsMax).optional(),
+  "requiresInformation": zod.boolean().optional(),
+  "promotedTaskId": zod.string().nullish(),
+  "appliedAt": zod.string().datetime({}).optional(),
+  "staffEdited": zod.boolean().optional()
 })).nullish(),
   "artifacts": zod.array(zod.object({
   "id": zod.string(),
@@ -154,6 +240,28 @@ export const UpdateMeetingNoteParams = zod.object({
 
 export const updateMeetingNoteBodyTranscriptMax = 300000;
 
+export const updateMeetingNoteBodyActionItemsItemOneIdMax = 100;
+
+export const updateMeetingNoteBodyActionItemsItemOneTitleMax = 160;
+
+export const updateMeetingNoteBodyActionItemsItemOneDescriptionMax = 4000;
+
+export const updateMeetingNoteBodyActionItemsItemOneEvidenceMax = 1500;
+
+export const updateMeetingNoteBodyActionItemsItemOneCurrentValueMax = 8000;
+
+export const updateMeetingNoteBodyActionItemsItemOneNewValueMax = 8000;
+
+export const updateMeetingNoteBodyActionItemsItemOneAnswerMax = 8000;
+
+export const updateMeetingNoteBodyActionItemsItemOneAnswerEvidenceMax = 1500;
+
+export const updateMeetingNoteBodyActionItemsItemOneSubjectMax = 300;
+
+export const updateMeetingNoteBodyActionItemsItemOneBodyMax = 12000;
+
+export const updateMeetingNoteBodyActionItemsItemOneRecipientsMax = 30;
+
 
 
 export const UpdateMeetingNoteBody = zod.object({
@@ -164,10 +272,29 @@ export const UpdateMeetingNoteBody = zod.object({
   "transcript": zod.string().max(updateMeetingNoteBodyTranscriptMax).optional().describe('Add a transcript to the existing sources. Transcript retention follows the meeting\'s privacy setting.'),
   "aiSummary": zod.string().nullish(),
   "actionItems": zod.array(zod.object({
-  "title": zod.string(),
-  "assigneeName": zod.string().nullish().describe('Free-text assignee name as extracted from the transcript.'),
+  "id": zod.string().max(updateMeetingNoteBodyActionItemsItemOneIdMax).optional(),
+  "kind": zod.enum(['task', 'person_update', 'organization_update', 'answer', 'email']).optional(),
+  "title": zod.string().min(1).max(updateMeetingNoteBodyActionItemsItemOneTitleMax),
+  "assigneeUserId": zod.string().nullish(),
+  "assigneeName": zod.string().nullish(),
+  "assignmentNeedsReview": zod.boolean().optional(),
+  "assignmentDate": zod.string().date().optional(),
   "dueDate": zod.string().date().nullish(),
-  "promotedTaskId": zod.string().nullish().describe('Set after this item was promoted into a task via \/promote-action-item.')
+  "description": zod.string().max(updateMeetingNoteBodyActionItemsItemOneDescriptionMax).nullish(),
+  "evidence": zod.string().max(updateMeetingNoteBodyActionItemsItemOneEvidenceMax).optional(),
+  "targetId": zod.string().optional(),
+  "field": zod.string().optional(),
+  "currentValue": zod.string().max(updateMeetingNoteBodyActionItemsItemOneCurrentValueMax).nullish(),
+  "newValue": zod.string().max(updateMeetingNoteBodyActionItemsItemOneNewValueMax).optional(),
+  "answer": zod.string().max(updateMeetingNoteBodyActionItemsItemOneAnswerMax).optional(),
+  "answerEvidence": zod.string().max(updateMeetingNoteBodyActionItemsItemOneAnswerEvidenceMax).optional(),
+  "subject": zod.string().max(updateMeetingNoteBodyActionItemsItemOneSubjectMax).optional(),
+  "body": zod.string().max(updateMeetingNoteBodyActionItemsItemOneBodyMax).optional(),
+  "recipients": zod.array(zod.string()).max(updateMeetingNoteBodyActionItemsItemOneRecipientsMax).optional(),
+  "requiresInformation": zod.boolean().optional(),
+  "promotedTaskId": zod.string().nullish(),
+  "appliedAt": zod.string().datetime({}).optional(),
+  "staffEdited": zod.boolean().optional()
 })).nullish(),
   "artifacts": zod.array(zod.object({
   "id": zod.string(),
@@ -190,6 +317,30 @@ export const UpdateMeetingNoteBody = zod.object({
   "householdIds": zod.array(zod.string()).optional()
 })
 
+export const updateMeetingNoteResponseActionItemsItemOneIdMax = 100;
+
+export const updateMeetingNoteResponseActionItemsItemOneTitleMax = 160;
+
+export const updateMeetingNoteResponseActionItemsItemOneDescriptionMax = 4000;
+
+export const updateMeetingNoteResponseActionItemsItemOneEvidenceMax = 1500;
+
+export const updateMeetingNoteResponseActionItemsItemOneCurrentValueMax = 8000;
+
+export const updateMeetingNoteResponseActionItemsItemOneNewValueMax = 8000;
+
+export const updateMeetingNoteResponseActionItemsItemOneAnswerMax = 8000;
+
+export const updateMeetingNoteResponseActionItemsItemOneAnswerEvidenceMax = 1500;
+
+export const updateMeetingNoteResponseActionItemsItemOneSubjectMax = 300;
+
+export const updateMeetingNoteResponseActionItemsItemOneBodyMax = 12000;
+
+export const updateMeetingNoteResponseActionItemsItemOneRecipientsMax = 30;
+
+
+
 export const UpdateMeetingNoteResponse = zod.object({
   "id": zod.string(),
   "title": zod.string().nullish(),
@@ -200,10 +351,29 @@ export const UpdateMeetingNoteResponse = zod.object({
   "summaryOnly": zod.boolean().describe('Snapshot of the creator\'s email_sync_mode at create time. When true, the raw transcript was dropped pre-insert.'),
   "aiSummary": zod.string().nullish(),
   "actionItems": zod.array(zod.object({
-  "title": zod.string(),
-  "assigneeName": zod.string().nullish().describe('Free-text assignee name as extracted from the transcript.'),
+  "id": zod.string().max(updateMeetingNoteResponseActionItemsItemOneIdMax).optional(),
+  "kind": zod.enum(['task', 'person_update', 'organization_update', 'answer', 'email']).optional(),
+  "title": zod.string().min(1).max(updateMeetingNoteResponseActionItemsItemOneTitleMax),
+  "assigneeUserId": zod.string().nullish(),
+  "assigneeName": zod.string().nullish(),
+  "assignmentNeedsReview": zod.boolean().optional(),
+  "assignmentDate": zod.string().date().optional(),
   "dueDate": zod.string().date().nullish(),
-  "promotedTaskId": zod.string().nullish().describe('Set after this item was promoted into a task via \/promote-action-item.')
+  "description": zod.string().max(updateMeetingNoteResponseActionItemsItemOneDescriptionMax).nullish(),
+  "evidence": zod.string().max(updateMeetingNoteResponseActionItemsItemOneEvidenceMax).optional(),
+  "targetId": zod.string().optional(),
+  "field": zod.string().optional(),
+  "currentValue": zod.string().max(updateMeetingNoteResponseActionItemsItemOneCurrentValueMax).nullish(),
+  "newValue": zod.string().max(updateMeetingNoteResponseActionItemsItemOneNewValueMax).optional(),
+  "answer": zod.string().max(updateMeetingNoteResponseActionItemsItemOneAnswerMax).optional(),
+  "answerEvidence": zod.string().max(updateMeetingNoteResponseActionItemsItemOneAnswerEvidenceMax).optional(),
+  "subject": zod.string().max(updateMeetingNoteResponseActionItemsItemOneSubjectMax).optional(),
+  "body": zod.string().max(updateMeetingNoteResponseActionItemsItemOneBodyMax).optional(),
+  "recipients": zod.array(zod.string()).max(updateMeetingNoteResponseActionItemsItemOneRecipientsMax).optional(),
+  "requiresInformation": zod.boolean().optional(),
+  "promotedTaskId": zod.string().nullish(),
+  "appliedAt": zod.string().datetime({}).optional(),
+  "staffEdited": zod.boolean().optional()
 })).nullish(),
   "artifacts": zod.array(zod.object({
   "id": zod.string(),
@@ -260,6 +430,30 @@ export const RegenerateMeetingSummaryBody = zod.object({
   "reviewerContext": zod.string().max(regenerateMeetingSummaryBodyReviewerContextMax).optional()
 })
 
+export const regenerateMeetingSummaryResponseActionItemsItemOneIdMax = 100;
+
+export const regenerateMeetingSummaryResponseActionItemsItemOneTitleMax = 160;
+
+export const regenerateMeetingSummaryResponseActionItemsItemOneDescriptionMax = 4000;
+
+export const regenerateMeetingSummaryResponseActionItemsItemOneEvidenceMax = 1500;
+
+export const regenerateMeetingSummaryResponseActionItemsItemOneCurrentValueMax = 8000;
+
+export const regenerateMeetingSummaryResponseActionItemsItemOneNewValueMax = 8000;
+
+export const regenerateMeetingSummaryResponseActionItemsItemOneAnswerMax = 8000;
+
+export const regenerateMeetingSummaryResponseActionItemsItemOneAnswerEvidenceMax = 1500;
+
+export const regenerateMeetingSummaryResponseActionItemsItemOneSubjectMax = 300;
+
+export const regenerateMeetingSummaryResponseActionItemsItemOneBodyMax = 12000;
+
+export const regenerateMeetingSummaryResponseActionItemsItemOneRecipientsMax = 30;
+
+
+
 export const RegenerateMeetingSummaryResponse = zod.object({
   "id": zod.string(),
   "title": zod.string().nullish(),
@@ -270,10 +464,29 @@ export const RegenerateMeetingSummaryResponse = zod.object({
   "summaryOnly": zod.boolean().describe('Snapshot of the creator\'s email_sync_mode at create time. When true, the raw transcript was dropped pre-insert.'),
   "aiSummary": zod.string().nullish(),
   "actionItems": zod.array(zod.object({
-  "title": zod.string(),
-  "assigneeName": zod.string().nullish().describe('Free-text assignee name as extracted from the transcript.'),
+  "id": zod.string().max(regenerateMeetingSummaryResponseActionItemsItemOneIdMax).optional(),
+  "kind": zod.enum(['task', 'person_update', 'organization_update', 'answer', 'email']).optional(),
+  "title": zod.string().min(1).max(regenerateMeetingSummaryResponseActionItemsItemOneTitleMax),
+  "assigneeUserId": zod.string().nullish(),
+  "assigneeName": zod.string().nullish(),
+  "assignmentNeedsReview": zod.boolean().optional(),
+  "assignmentDate": zod.string().date().optional(),
   "dueDate": zod.string().date().nullish(),
-  "promotedTaskId": zod.string().nullish().describe('Set after this item was promoted into a task via \/promote-action-item.')
+  "description": zod.string().max(regenerateMeetingSummaryResponseActionItemsItemOneDescriptionMax).nullish(),
+  "evidence": zod.string().max(regenerateMeetingSummaryResponseActionItemsItemOneEvidenceMax).optional(),
+  "targetId": zod.string().optional(),
+  "field": zod.string().optional(),
+  "currentValue": zod.string().max(regenerateMeetingSummaryResponseActionItemsItemOneCurrentValueMax).nullish(),
+  "newValue": zod.string().max(regenerateMeetingSummaryResponseActionItemsItemOneNewValueMax).optional(),
+  "answer": zod.string().max(regenerateMeetingSummaryResponseActionItemsItemOneAnswerMax).optional(),
+  "answerEvidence": zod.string().max(regenerateMeetingSummaryResponseActionItemsItemOneAnswerEvidenceMax).optional(),
+  "subject": zod.string().max(regenerateMeetingSummaryResponseActionItemsItemOneSubjectMax).optional(),
+  "body": zod.string().max(regenerateMeetingSummaryResponseActionItemsItemOneBodyMax).optional(),
+  "recipients": zod.array(zod.string()).max(regenerateMeetingSummaryResponseActionItemsItemOneRecipientsMax).optional(),
+  "requiresInformation": zod.boolean().optional(),
+  "promotedTaskId": zod.string().nullish(),
+  "appliedAt": zod.string().datetime({}).optional(),
+  "staffEdited": zod.boolean().optional()
 })).nullish(),
   "artifacts": zod.array(zod.object({
   "id": zod.string(),
@@ -308,14 +521,55 @@ export const GenerateMeetingNextStepsParams = zod.object({
   "id": zod.coerce.string()
 })
 
+export const generateMeetingNextStepsResponseProposalsItemIdMax = 100;
+
+export const generateMeetingNextStepsResponseProposalsItemTitleMax = 160;
+
+export const generateMeetingNextStepsResponseProposalsItemDescriptionMax = 4000;
+
+export const generateMeetingNextStepsResponseProposalsItemEvidenceMax = 1500;
+
+export const generateMeetingNextStepsResponseProposalsItemCurrentValueMax = 8000;
+
+export const generateMeetingNextStepsResponseProposalsItemNewValueMax = 8000;
+
+export const generateMeetingNextStepsResponseProposalsItemAnswerMax = 8000;
+
+export const generateMeetingNextStepsResponseProposalsItemAnswerEvidenceMax = 1500;
+
+export const generateMeetingNextStepsResponseProposalsItemSubjectMax = 300;
+
+export const generateMeetingNextStepsResponseProposalsItemBodyMax = 12000;
+
+export const generateMeetingNextStepsResponseProposalsItemRecipientsMax = 30;
+
+
+
 export const GenerateMeetingNextStepsResponse = zod.object({
   "proposals": zod.array(zod.object({
-  "title": zod.string(),
+  "id": zod.string().max(generateMeetingNextStepsResponseProposalsItemIdMax).optional(),
+  "kind": zod.enum(['task', 'person_update', 'organization_update', 'answer', 'email']).optional(),
+  "title": zod.string().min(1).max(generateMeetingNextStepsResponseProposalsItemTitleMax),
   "assigneeUserId": zod.string().nullish(),
   "assigneeName": zod.string().nullish(),
-  "assignmentDate": zod.string().date(),
+  "assignmentNeedsReview": zod.boolean().optional(),
+  "assignmentDate": zod.string().date().optional(),
   "dueDate": zod.string().date().nullish(),
-  "description": zod.string().nullish()
+  "description": zod.string().max(generateMeetingNextStepsResponseProposalsItemDescriptionMax).nullish(),
+  "evidence": zod.string().max(generateMeetingNextStepsResponseProposalsItemEvidenceMax).optional(),
+  "targetId": zod.string().optional(),
+  "field": zod.string().optional(),
+  "currentValue": zod.string().max(generateMeetingNextStepsResponseProposalsItemCurrentValueMax).nullish(),
+  "newValue": zod.string().max(generateMeetingNextStepsResponseProposalsItemNewValueMax).optional(),
+  "answer": zod.string().max(generateMeetingNextStepsResponseProposalsItemAnswerMax).optional(),
+  "answerEvidence": zod.string().max(generateMeetingNextStepsResponseProposalsItemAnswerEvidenceMax).optional(),
+  "subject": zod.string().max(generateMeetingNextStepsResponseProposalsItemSubjectMax).optional(),
+  "body": zod.string().max(generateMeetingNextStepsResponseProposalsItemBodyMax).optional(),
+  "recipients": zod.array(zod.string()).max(generateMeetingNextStepsResponseProposalsItemRecipientsMax).optional(),
+  "requiresInformation": zod.boolean().optional(),
+  "promotedTaskId": zod.string().nullish(),
+  "appliedAt": zod.string().datetime({}).optional(),
+  "staffEdited": zod.boolean().optional()
 }))
 })
 
@@ -330,6 +584,244 @@ export const DraftMeetingFollowUpResponse = zod.object({
   "recipients": zod.array(zod.string()),
   "subject": zod.string(),
   "body": zod.string()
+})
+
+/**
+ * @summary Preview meeting proposals without saving notes or applying changes.
+ */
+export const processMeetingNotesBodyManualNotesMax = 240000;
+
+export const processMeetingNotesBodyTranscriptMax = 240000;
+
+export const processMeetingNotesBodyPersonIdsMax = 100;
+
+export const processMeetingNotesBodyOrganizationIdsMax = 100;
+
+export const processMeetingNotesBodyHouseholdIdsMax = 100;
+
+
+
+export const ProcessMeetingNotesBody = zod.object({
+  "meetingNoteId": zod.string().optional(),
+  "calendarEventId": zod.string().optional(),
+  "meetingDate": zod.string().datetime({}).optional(),
+  "manualNotes": zod.string().max(processMeetingNotesBodyManualNotesMax),
+  "transcript": zod.string().max(processMeetingNotesBodyTranscriptMax).optional(),
+  "personIds": zod.array(zod.string()).max(processMeetingNotesBodyPersonIdsMax).optional(),
+  "organizationIds": zod.array(zod.string()).max(processMeetingNotesBodyOrganizationIdsMax).optional(),
+  "householdIds": zod.array(zod.string()).max(processMeetingNotesBodyHouseholdIdsMax).optional()
+})
+
+export const processMeetingNotesResponseProposalsItemIdMax = 100;
+
+export const processMeetingNotesResponseProposalsItemTitleMax = 160;
+
+export const processMeetingNotesResponseProposalsItemDescriptionMax = 4000;
+
+export const processMeetingNotesResponseProposalsItemEvidenceMax = 1500;
+
+export const processMeetingNotesResponseProposalsItemCurrentValueMax = 8000;
+
+export const processMeetingNotesResponseProposalsItemNewValueMax = 8000;
+
+export const processMeetingNotesResponseProposalsItemAnswerMax = 8000;
+
+export const processMeetingNotesResponseProposalsItemAnswerEvidenceMax = 1500;
+
+export const processMeetingNotesResponseProposalsItemSubjectMax = 300;
+
+export const processMeetingNotesResponseProposalsItemBodyMax = 12000;
+
+export const processMeetingNotesResponseProposalsItemRecipientsMax = 30;
+
+
+
+export const ProcessMeetingNotesResponse = zod.object({
+  "proposals": zod.array(zod.object({
+  "id": zod.string().max(processMeetingNotesResponseProposalsItemIdMax).optional(),
+  "kind": zod.enum(['task', 'person_update', 'organization_update', 'answer', 'email']).optional(),
+  "title": zod.string().min(1).max(processMeetingNotesResponseProposalsItemTitleMax),
+  "assigneeUserId": zod.string().nullish(),
+  "assigneeName": zod.string().nullish(),
+  "assignmentNeedsReview": zod.boolean().optional(),
+  "assignmentDate": zod.string().date().optional(),
+  "dueDate": zod.string().date().nullish(),
+  "description": zod.string().max(processMeetingNotesResponseProposalsItemDescriptionMax).nullish(),
+  "evidence": zod.string().max(processMeetingNotesResponseProposalsItemEvidenceMax).optional(),
+  "targetId": zod.string().optional(),
+  "field": zod.string().optional(),
+  "currentValue": zod.string().max(processMeetingNotesResponseProposalsItemCurrentValueMax).nullish(),
+  "newValue": zod.string().max(processMeetingNotesResponseProposalsItemNewValueMax).optional(),
+  "answer": zod.string().max(processMeetingNotesResponseProposalsItemAnswerMax).optional(),
+  "answerEvidence": zod.string().max(processMeetingNotesResponseProposalsItemAnswerEvidenceMax).optional(),
+  "subject": zod.string().max(processMeetingNotesResponseProposalsItemSubjectMax).optional(),
+  "body": zod.string().max(processMeetingNotesResponseProposalsItemBodyMax).optional(),
+  "recipients": zod.array(zod.string()).max(processMeetingNotesResponseProposalsItemRecipientsMax).optional(),
+  "requiresInformation": zod.boolean().optional(),
+  "promotedTaskId": zod.string().nullish(),
+  "appliedAt": zod.string().datetime({}).optional(),
+  "staffEdited": zod.boolean().optional()
+}))
+})
+
+/**
+ * @summary Apply explicitly selected meeting proposals. Never sends mail.
+ */
+export const ApplyMeetingNextStepsParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const applyMeetingNextStepsBodyProposalsItemIdMax = 100;
+
+export const applyMeetingNextStepsBodyProposalsItemTitleMax = 160;
+
+export const applyMeetingNextStepsBodyProposalsItemDescriptionMax = 4000;
+
+export const applyMeetingNextStepsBodyProposalsItemEvidenceMax = 1500;
+
+export const applyMeetingNextStepsBodyProposalsItemCurrentValueMax = 8000;
+
+export const applyMeetingNextStepsBodyProposalsItemNewValueMax = 8000;
+
+export const applyMeetingNextStepsBodyProposalsItemAnswerMax = 8000;
+
+export const applyMeetingNextStepsBodyProposalsItemAnswerEvidenceMax = 1500;
+
+export const applyMeetingNextStepsBodyProposalsItemSubjectMax = 300;
+
+export const applyMeetingNextStepsBodyProposalsItemBodyMax = 12000;
+
+export const applyMeetingNextStepsBodyProposalsItemRecipientsMax = 30;
+
+export const applyMeetingNextStepsBodyProposalsMax = 40;
+
+
+
+export const ApplyMeetingNextStepsBody = zod.object({
+  "proposals": zod.array(zod.object({
+  "id": zod.string().max(applyMeetingNextStepsBodyProposalsItemIdMax).optional(),
+  "kind": zod.enum(['task', 'person_update', 'organization_update', 'answer', 'email']).optional(),
+  "title": zod.string().min(1).max(applyMeetingNextStepsBodyProposalsItemTitleMax),
+  "assigneeUserId": zod.string().nullish(),
+  "assigneeName": zod.string().nullish(),
+  "assignmentNeedsReview": zod.boolean().optional(),
+  "assignmentDate": zod.string().date().optional(),
+  "dueDate": zod.string().date().nullish(),
+  "description": zod.string().max(applyMeetingNextStepsBodyProposalsItemDescriptionMax).nullish(),
+  "evidence": zod.string().max(applyMeetingNextStepsBodyProposalsItemEvidenceMax).optional(),
+  "targetId": zod.string().optional(),
+  "field": zod.string().optional(),
+  "currentValue": zod.string().max(applyMeetingNextStepsBodyProposalsItemCurrentValueMax).nullish(),
+  "newValue": zod.string().max(applyMeetingNextStepsBodyProposalsItemNewValueMax).optional(),
+  "answer": zod.string().max(applyMeetingNextStepsBodyProposalsItemAnswerMax).optional(),
+  "answerEvidence": zod.string().max(applyMeetingNextStepsBodyProposalsItemAnswerEvidenceMax).optional(),
+  "subject": zod.string().max(applyMeetingNextStepsBodyProposalsItemSubjectMax).optional(),
+  "body": zod.string().max(applyMeetingNextStepsBodyProposalsItemBodyMax).optional(),
+  "recipients": zod.array(zod.string()).max(applyMeetingNextStepsBodyProposalsItemRecipientsMax).optional(),
+  "requiresInformation": zod.boolean().optional(),
+  "promotedTaskId": zod.string().nullish(),
+  "appliedAt": zod.string().datetime({}).optional(),
+  "staffEdited": zod.boolean().optional()
+})).min(1).max(applyMeetingNextStepsBodyProposalsMax)
+})
+
+export const applyMeetingNextStepsResponseActionItemsItemOneIdMax = 100;
+
+export const applyMeetingNextStepsResponseActionItemsItemOneTitleMax = 160;
+
+export const applyMeetingNextStepsResponseActionItemsItemOneDescriptionMax = 4000;
+
+export const applyMeetingNextStepsResponseActionItemsItemOneEvidenceMax = 1500;
+
+export const applyMeetingNextStepsResponseActionItemsItemOneCurrentValueMax = 8000;
+
+export const applyMeetingNextStepsResponseActionItemsItemOneNewValueMax = 8000;
+
+export const applyMeetingNextStepsResponseActionItemsItemOneAnswerMax = 8000;
+
+export const applyMeetingNextStepsResponseActionItemsItemOneAnswerEvidenceMax = 1500;
+
+export const applyMeetingNextStepsResponseActionItemsItemOneSubjectMax = 300;
+
+export const applyMeetingNextStepsResponseActionItemsItemOneBodyMax = 12000;
+
+export const applyMeetingNextStepsResponseActionItemsItemOneRecipientsMax = 30;
+
+
+
+export const ApplyMeetingNextStepsResponse = zod.object({
+  "id": zod.string(),
+  "title": zod.string().nullish(),
+  "meetingDate": zod.string().datetime({}),
+  "attendees": zod.array(zod.string()).nullish(),
+  "manualNotes": zod.string().nullish(),
+  "rawTranscript": zod.string().nullish().describe('Always null when summaryOnly is true.'),
+  "summaryOnly": zod.boolean().describe('Snapshot of the creator\'s email_sync_mode at create time. When true, the raw transcript was dropped pre-insert.'),
+  "aiSummary": zod.string().nullish(),
+  "actionItems": zod.array(zod.object({
+  "id": zod.string().max(applyMeetingNextStepsResponseActionItemsItemOneIdMax).optional(),
+  "kind": zod.enum(['task', 'person_update', 'organization_update', 'answer', 'email']).optional(),
+  "title": zod.string().min(1).max(applyMeetingNextStepsResponseActionItemsItemOneTitleMax),
+  "assigneeUserId": zod.string().nullish(),
+  "assigneeName": zod.string().nullish(),
+  "assignmentNeedsReview": zod.boolean().optional(),
+  "assignmentDate": zod.string().date().optional(),
+  "dueDate": zod.string().date().nullish(),
+  "description": zod.string().max(applyMeetingNextStepsResponseActionItemsItemOneDescriptionMax).nullish(),
+  "evidence": zod.string().max(applyMeetingNextStepsResponseActionItemsItemOneEvidenceMax).optional(),
+  "targetId": zod.string().optional(),
+  "field": zod.string().optional(),
+  "currentValue": zod.string().max(applyMeetingNextStepsResponseActionItemsItemOneCurrentValueMax).nullish(),
+  "newValue": zod.string().max(applyMeetingNextStepsResponseActionItemsItemOneNewValueMax).optional(),
+  "answer": zod.string().max(applyMeetingNextStepsResponseActionItemsItemOneAnswerMax).optional(),
+  "answerEvidence": zod.string().max(applyMeetingNextStepsResponseActionItemsItemOneAnswerEvidenceMax).optional(),
+  "subject": zod.string().max(applyMeetingNextStepsResponseActionItemsItemOneSubjectMax).optional(),
+  "body": zod.string().max(applyMeetingNextStepsResponseActionItemsItemOneBodyMax).optional(),
+  "recipients": zod.array(zod.string()).max(applyMeetingNextStepsResponseActionItemsItemOneRecipientsMax).optional(),
+  "requiresInformation": zod.boolean().optional(),
+  "promotedTaskId": zod.string().nullish(),
+  "appliedAt": zod.string().datetime({}).optional(),
+  "staffEdited": zod.boolean().optional()
+})).nullish(),
+  "artifacts": zod.array(zod.object({
+  "id": zod.string(),
+  "kind": zod.enum(['handwritten_notes', 'audio_recording', 'voice_dictation']),
+  "objectPath": zod.string(),
+  "fileName": zod.string(),
+  "mimeType": zod.string(),
+  "sizeBytes": zod.number(),
+  "transcript": zod.string(),
+  "createdAt": zod.string().datetime({}),
+  "sourcePages": zod.array(zod.object({
+  "objectPath": zod.string(),
+  "fileName": zod.string(),
+  "mimeType": zod.string(),
+  "sizeBytes": zod.number()
+})).optional().describe('For a combined handwritten-note artifact, every original page in capture order. objectPath above points to the first page for older clients.')
+})).optional(),
+  "creatorUserId": zod.string(),
+  "personIds": zod.array(zod.string()),
+  "organizationIds": zod.array(zod.string()),
+  "householdIds": zod.array(zod.string()),
+  "developmentWeek": zod.string().date().nullish(),
+  "calendarEventId": zod.string().nullish().describe('Direct pointer to the synced calendar event this note documents.'),
+  "createdAt": zod.string().datetime({}),
+  "updatedAt": zod.string().datetime({})
+})
+
+export const GetMeetingNextStepSettingsResponse = zod.object({
+  "assigneeUserId": zod.string().nullable()
+})
+
+/**
+ * @summary Admin-only fallback ownership setting.
+ */
+export const UpdateMeetingNextStepSettingsBody = zod.object({
+  "assigneeUserId": zod.string().nullable()
+})
+
+export const UpdateMeetingNextStepSettingsResponse = zod.object({
+  "assigneeUserId": zod.string().nullable()
 })
 
 /**

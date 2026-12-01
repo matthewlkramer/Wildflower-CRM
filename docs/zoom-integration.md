@@ -5,6 +5,14 @@ last_verified: 2026-11-11
 
 # Zoom transcript integration
 
+For eligible shareable CRM meetings, transcript arrival also runs the existing
+meeting proposal processor in expanded **Process notes** mode. Pending proposals
+are saved in the note's existing action-item review data, not applied. Task
+creation, profile edits and reviewed follow-up drafts require staff to apply
+checked items in the workspace. The source host's privacy setting still controls
+raw transcript retention. See `meeting-notes.md` for ownership, review and
+release/backfill rules.
+
 WFCRM requests Zoom Meeting Summary with transcript retention for qualifying
 Wildflower-hosted calls. Zoom shows its AI notice. The integration never starts
 audio or video recording and never downloads media. Phone participants can hear
@@ -24,10 +32,11 @@ Zoom's separate AI notification.
   scheduled invitations are the dependable way to identify external donors.
   Calls hosted on another Zoom account are outside the integration.
 
-The host must be an active, writable CRM user. Donor matching uses exact
-addresses and current CRM relationships. A gift, opportunity, or grantmaking
-organization establishes the fundraising relationship. Private and ambiguous
-calendar matches are skipped.
+The host must be an active, writable CRM user. Meeting matching uses exact
+addresses and current CRM relationships through the shared CRM-meeting rule.
+An actual external attendee linked to an active CRM person qualifies; an
+organization match alone does not. No prior gift, opportunity or grantmaker
+flag is required. Private and ambiguous calendar matches are still skipped.
 
 ## What appears in WFCRM
 

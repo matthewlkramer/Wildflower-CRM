@@ -4,9 +4,13 @@ import {
   text,
   timestamp,
   date,
+  boolean,
+  check,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { taskKindEnum, taskStatusEnum } from "./_enums";
 import { users } from "./users";
+import { meetingNotes } from "./meetingNotes";
 
 /**
  * Actionable to-do attached to one or more CRM entities. Same link
@@ -37,6 +41,9 @@ export const tasks = pgTable(
     assigneeUserId: text("assignee_user_id").references(() => users.id, {
       onDelete: "restrict",
     }),
+    sourceMeetingNoteId: text("source_meeting_note_id").references(() => meetingNotes.id, { onDelete: "restrict" }),
+    // An assigned safety-net owner is not the same as confirmed responsibility.
+    assignmentNeedsReview: boolean("assignment_needs_review").notNull().default(false),
     createdByUserId: text("created_by_user_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
@@ -55,6 +62,8 @@ export const tasks = pgTable(
       .notNull(),
   },
   (t) => [
+    index("tasks_source_meeting_note_idx").on(t.sourceMeetingNoteId),
+    check("tasks_meeting_owner_required", sql`${t.sourceMeetingNoteId} IS NULL OR ${t.assigneeUserId} IS NOT NULL`),
     index("tasks_assignee_user_id_idx").on(t.assigneeUserId),
     index("tasks_created_by_user_id_idx").on(t.createdByUserId),
     index("tasks_status_idx").on(t.status),

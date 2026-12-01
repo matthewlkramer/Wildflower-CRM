@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { MeetingAttendeeLine } from "@/components/meeting-attendee-line";
 import { Link, useLocation, useParams } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -20,6 +21,9 @@ import {
   useProcessMeetingMedia,
   useUpdateMeetingNote,
   useUpdateCalendarEventAttendance,
+  useProcessMeetingNotes,
+  useApplyMeetingNextSteps,
+  type MeetingNextStepProposal,
   type MeetingArtifact,
   type CalendarEvent,
 } from "@workspace/api-client-react";
@@ -49,6 +53,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   ContactPicker,
   MeetingNoteRow,
+  MeetingNextStepsProposalDialog,
   type PickedContact,
 } from "@/components/meeting-notes-panel";
 import { AddTaskDialog } from "@/components/tasks-panel";
@@ -459,6 +464,29 @@ export default function MeetingWorkspacePage() {
   const update = useUpdateMeetingNote();
   const processMedia = useProcessMeetingMedia();
   const draftFollowUp = useDraftMeetingFollowUp();
+  const processNotes = useProcessMeetingNotes();
+  const applyNextSteps = useApplyMeetingNextSteps();
+  const [processedProposals, setProcessedProposals] = useState<MeetingNextStepProposal[] | null>(null);
+  const processedSource = useRef<string | null>(null);
+  const storedProposals = useMemo(() => (note.data?.actionItems ?? [])
+    .map((p, index) => ({ ...p, id: p.id || `${noteId}:${index}` }))
+    .filter(p => !p.appliedAt && !p.promotedTaskId), [note.data?.actionItems, noteId]);
+  const processingSource = () => JSON.stringify([manualNotes, transcriptDraft, artifacts, linkedContacts]);
+  async function previewProcessing() {
+    try {
+      const snapshot = processingSource();
+      const result = await processNotes.mutateAsync({ data: {
+        meetingNoteId: noteId || undefined, calendarEventId: event.data?.id,
+        meetingDate: event.data?.startAt ?? note.data?.meetingDate ?? startedAtRef.current,
+        manualNotes, transcript: [note.data?.rawTranscript, transcriptDraft, ...artifacts.map(a => a.transcript)].filter(Boolean).join("\n\n"),
+        ...meetingLinkIds(linkedContacts),
+      } });
+      processedSource.current = snapshot;
+      setProcessedProposals(result.proposals);
+    } catch (error) {
+      toast({ title: "Notes could not be processed", description: error instanceof Error ? error.message : String(error), variant: "destructive" });
+    }
+  }
 
   function changeTranscriptDraft(value: string) {
     setTranscriptDraft(value);
@@ -801,7 +829,9 @@ export default function MeetingWorkspacePage() {
   const hasNotes = Boolean(
     noteId || manualNotes.trim() || transcriptDraft.trim() || artifacts.length > 0,
   );
-  const taskContext = { defaultLinks: meetingLinkIds(linkedContacts) };
+  const taskContext = { defaultLinks: meetingLinkIds(linkedContacts), sourceMeetingNoteId: noteId || undefined,
+    prepareSourceMeetingNote: () => saveMeeting(false) };
+  const pendingProposals = processedProposals ?? storedProposals;
   const meetingTitle =
     event.data?.summary?.trim() ||
     note.data?.title?.trim() ||
@@ -841,6 +871,7 @@ export default function MeetingWorkspacePage() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-3xl font-serif font-bold">{meetingTitle}</h1>
+            {calendarEvent ? <MeetingAttendeeLine event={calendarEvent} /> : null}
             <p className="mt-1 text-sm text-muted-foreground">
                 {formatMeetingTime(meetingStartAt, calendarEvent?.endAt)}
             </p>
@@ -1179,12 +1210,50 @@ export default function MeetingWorkspacePage() {
             </div>
           </details>
           <div className="order-2 flex flex-wrap justify-end gap-2">
+            <Button type="button" size="sm" disabled={!hasNotes || processNotes.isPending || currentUser?.role === "read_only"}
+              onClick={() => void previewProcessing()} data-testid="button-process-notes">
+              {processNotes.isPending ? "Processing notes…" : "Process notes"}
+            </Button>
             <AddTaskDialog ctx={taskContext} trigger={<Button variant="outline" size="sm">Add task</Button>} />
             <Button type="button" variant="outline" size="sm"
               disabled={!hasNotes || Boolean(processingLabel) || create.isPending || update.isPending || draftFollowUp.isPending}
               onClick={() => void openFollowUpDraft()}>
               <Mail className="mr-1 h-4 w-4" /> Draft follow-up email
             </Button>
+          </div>
+          <div className="order-3 space-y-3">
+            {(processedProposals !== null || pendingProposals.length > 0) && currentUser?.role !== "read_only" && <MeetingNextStepsProposalDialog
+              inline open proposals={pendingProposals} onOpenChange={() => setProcessedProposals([])}
+              onConfirm={async selected => {
+                try {
+                  if (processedSource.current && processedSource.current !== processingSource())
+                    throw new Error("The notes or linked records changed after processing. Process notes again before applying.");
+                  const savedId = await saveMeeting(false);
+                  const updated = await applyNextSteps.mutateAsync({ id: savedId, data: { proposals: selected } });
+                  queryClient.setQueryData(getGetMeetingNoteQueryKey(savedId), updated);
+                  // Do not silently re-check proposals the reviewer just rejected.
+                  setProcessedProposals([]);
+                  processedSource.current = null;
+                  await queryClient.invalidateQueries();
+                  toast({ title: "Checked meeting proposals applied", description: "No email was sent." });
+                } catch (error) {
+                  toast({ title: "Could not apply all proposals", description: `${error instanceof Error ? error.message : String(error)} Successfully applied items are retained; retrying will not duplicate them.`, variant: "destructive" });
+                  throw error;
+                }
+              }} />}
+            {(note.data?.actionItems ?? []).filter(p => p.kind === "email" && p.appliedAt && p.body).map((p, index) =>
+              <div key={p.id ?? index} className="rounded-md border p-3 text-sm space-y-2">
+                <p className="font-medium">Reviewed follow-up draft: {p.subject}</p>
+                <p className="whitespace-pre-wrap">{p.body}</p>
+                <Button variant="outline" size="sm" onClick={() => {
+                  window.location.href = `mailto:${(p.recipients ?? []).join(",")}?subject=${encodeURIComponent(p.subject ?? "")}&body=${encodeURIComponent(p.body ?? "")}`;
+                }}>Open draft in mail app</Button>
+              </div>)}
+            {(note.data?.actionItems ?? []).filter(p => p.kind === "answer" && p.appliedAt).map((p, index) =>
+              <div key={p.id ?? index} className="rounded-md border p-3 text-sm">
+                <p className="font-medium">{p.title}</p><p>{p.answer}</p>
+                <p className="text-xs text-muted-foreground">CRM evidence: {p.answerEvidence}</p>
+              </div>)}
           </div>
         </div>
       </div>

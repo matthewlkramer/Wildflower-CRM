@@ -3,6 +3,7 @@ import { db } from "@workspace/db";
 import {
   calendarEvents,
   calendarEventArchives,
+  calendarEventInclusionRestores,
   calendarEventAttendance,
   meetingNoteDismissals,
   emails,
@@ -45,6 +46,7 @@ import {
 import { recordAudit } from "../lib/audit";
 import { organizationActivityArrayScope } from "../lib/organizationActivityScope";
 import { matchTranscriptAttendance, transcriptSpeakers } from "../lib/meetingAttendance";
+import { crmMeetingVisibleSql, meetingInclusionReviewSql, calendarMeetingActiveSql, meetingManuallyArchivedSql } from "../lib/crmMeeting";
 import {
   calendarEventDismissalKey,
   calendarEventPhysicalKeySql,
@@ -61,18 +63,7 @@ import {
 const router: IRouter = Router();
 router.use(requireAuth);
 
-const eventIsActive = () =>
-  notExists(
-    db
-      .select({ key: calendarEventArchives.physicalEventKey })
-      .from(calendarEventArchives)
-      .where(
-        eq(
-          calendarEventArchives.physicalEventKey,
-          calendarEventPhysicalKeySql(),
-        ),
-      ),
-  );
+const eventIsActive = calendarMeetingActiveSql;
 
 router.patch(
   "/calendar-events/:id/attendance",
@@ -160,10 +151,8 @@ router.get(
     const { limit, page, offset } = parsePagination(q);
     const filters: SQL[] = [
       calendarEventVisibleToCaller(user.id),
-      eventIsActive(),
-      // Birthdays come from shared calendars but are not meetings and should not
-      // appear anywhere that consumes the meeting-list endpoint.
-      sql`COALESCE(${calendarEvents.summary}, '') NOT ILIKE '%birthday%'`,
+      parseBoolQuery(req, "inclusionReviewOnly") === true
+        ? sql`NOT ${meetingManuallyArchivedSql()}` : eventIsActive(),
     ];
     if (q.search) {
       const term = `%${q.search}%`;
@@ -213,12 +202,11 @@ router.get(
         ),
       );
     }
-    if (parseBoolQuery(req, "crmMatchedOnly") === true) {
-      filters.push(sql`(
-        COALESCE(cardinality(${calendarEvents.matchedPersonIds}), 0) > 0
-        OR COALESCE(cardinality(${calendarEvents.matchedOrganizationIds}), 0) > 0
-        OR COALESCE(cardinality(${calendarEvents.matchedHouseholdIds}), 0) > 0
-      )`);
+    if (parseBoolQuery(req, "crmMatchedOnly") === true && parseBoolQuery(req, "inclusionReviewOnly") !== true) {
+      filters.push(crmMeetingVisibleSql());
+    }
+    if (parseBoolQuery(req, "inclusionReviewOnly") === true) {
+      filters.push(meetingInclusionReviewSql());
     }
     if (q.startAfter) {
       filters.push(gte(calendarEvents.startAt, new Date(q.startAfter)));
@@ -442,6 +430,10 @@ const changeEventArchive = asyncHandler(async (req, res) => {
   const physicalEventKey = calendarEventDismissalKey(event);
   const archive = req.method === "POST";
   await db.transaction(async (tx) => {
+    if (archive) {
+      await tx.delete(calendarEventInclusionRestores)
+        .where(eq(calendarEventInclusionRestores.physicalEventKey, physicalEventKey));
+    }
     const changed = archive
       ? await tx
           .insert(calendarEventArchives)
@@ -452,7 +444,9 @@ const changeEventArchive = asyncHandler(async (req, res) => {
           .delete(calendarEventArchives)
           .where(eq(calendarEventArchives.physicalEventKey, physicalEventKey))
           .returning();
-    if (changed.length) {
+    const restored = !archive ? await tx.insert(calendarEventInclusionRestores)
+      .values({ physicalEventKey, restoredByUserId: user.id }).onConflictDoNothing().returning() : [];
+    if (changed.length || restored.length) {
       await recordAudit(tx, req, {
         action: "update",
         entityType: "calendar_event",
@@ -460,7 +454,7 @@ const changeEventArchive = asyncHandler(async (req, res) => {
         summary: archive
           ? "Archived meeting from CRM"
           : "Restored meeting to CRM",
-        metadata: { physicalEventKey },
+        metadata: { physicalEventKey, persistentInclusionRestore: !archive },
       });
     }
   });

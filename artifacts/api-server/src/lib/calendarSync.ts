@@ -23,7 +23,6 @@ import {
 } from "./googleTokenStore";
 import { matchEmails, isMatchEmpty } from "./emailMatcher";
 import {
-  shouldSuppressMeeting,
   loadMeetingFilterConfig,
   type MeetingFilterConfig,
 } from "./calendarMeetingFilter";
@@ -34,6 +33,7 @@ import {
   type TripWindow,
 } from "./tripCalendarWindows";
 import { withSyncLock } from "./syncLock";
+import { isCrmMeeting, crmMeetingEligibleSql } from "./crmMeeting";
 
 /**
  * Per-user Google Calendar sync orchestrator.
@@ -716,9 +716,7 @@ async function cleanupUnmatchedEventsOutsideTripWindows(
   userId: string,
   tripWindows: TripWindow[],
 ): Promise<void> {
-  const unmatched = sql`coalesce(cardinality(${calendarEvents.matchedPersonIds}), 0) = 0
-    and coalesce(cardinality(${calendarEvents.matchedOrganizationIds}), 0) = 0
-    and coalesce(cardinality(${calendarEvents.matchedHouseholdIds}), 0) = 0`;
+  const unmatched = sql`NOT ${crmMeetingEligibleSql()} AND ${calendarEvents.crmAdmittedAt} IS NULL`;
   const noLinkedNotes = sql`not exists (
       select 1 from meeting_notes mn where mn.calendar_event_id = ${calendarEvents.id}
     ) and not exists (
@@ -773,25 +771,25 @@ async function processOneEvent(
   }
   const inTripWindow = eventOverlapsTripWindows(startAt, endAt, tripWindows);
 
-  // Group-meeting suppression: skip large internal meetings
-  // (by title keyword or attendee count) before any CRM matching.
-  // Also delete any existing stored row — the filter config may have
-  // been updated after the event was first synced.
-  if (shouldSuppressMeeting(event, meetingFilterConfig) && !inTripWindow) {
-    await db
-      .delete(calendarEvents)
-      .where(
-        and(
-          eq(calendarEvents.calendarUserId, grant.userId),
-          eq(calendarEvents.gcalCalendarId, calendarId),
-          eq(calendarEvents.gcalEventId, event.id),
-        ),
-      );
-    report.skipped++;
-    return true;
+  // CRM inclusion depends on actual invitees, never titles or group size.
+  const attendeeEmails = [...new Set((event.attendees ?? [])
+    .filter((attendee) => !attendee.resource)
+    .flatMap((attendee) => attendee.email?.trim() ? [attendee.email.trim().toLowerCase()] : []))];
+  const qualifies = await isCrmMeeting(attendeeEmails, grant.googleEmail, startAt);
+  if (!qualifies && !inTripWindow) {
+    const [existing] = await db.select({ id: calendarEvents.id }).from(calendarEvents).where(and(
+      eq(calendarEvents.calendarUserId, grant.userId),
+      eq(calendarEvents.gcalCalendarId, calendarId),
+      eq(calendarEvents.gcalEventId, event.id),
+    )).limit(1);
+    // Update existing source facts so a meeting that loses its match becomes
+    // review-pending. Never create a new non-qualifying CRM meeting.
+    if (!existing) {
+      report.skipped++;
+      return true;
+    }
   }
 
-  const attendeeEmails = extractAttendeeEmails(event);
   let match;
   try {
     match = await matchEmails(attendeeEmails, grant.googleEmail, startAt);
@@ -804,25 +802,9 @@ async function processOneEvent(
   }
 
   const matchEmpty = isMatchEmpty(match);
-  if (matchEmpty && !inTripWindow) {
-    // If a once-captured event moved outside every trip window and still has
-    // no CRM relationship, remove the raw schedule details immediately.
-    await db
-      .delete(calendarEvents)
-      .where(
-        and(
-          eq(calendarEvents.calendarUserId, grant.userId),
-          eq(calendarEvents.gcalCalendarId, calendarId),
-          eq(calendarEvents.gcalEventId, event.id),
-        ),
-      );
-    report.skipped++;
-    return true;
-  }
-
   try {
     const autoPrivate = shouldAutoPrivateCalendarEvent(
-      !matchEmpty,
+      qualifies,
       event.visibility,
     );
     // ON CONFLICT DO UPDATE — calendars update events in place
@@ -833,6 +815,7 @@ async function processOneEvent(
       .insert(calendarEvents)
       .values({
         id: newId(),
+        crmAdmittedAt: qualifies ? new Date() : null,
         calendarUserId: grant.userId,
         gcalCalendarId: calendarId,
         gcalEventId: event.id,
@@ -859,6 +842,7 @@ async function processOneEvent(
           calendarEvents.gcalEventId,
         ],
         set: {
+          ...(qualifies ? { crmAdmittedAt: sql`coalesce(${calendarEvents.crmAdmittedAt}, now())` } : {}),
           startAt,
           endAt,
           summary: event.summary ?? null,
@@ -871,8 +855,11 @@ async function processOneEvent(
           googleVisibility: event.visibility ?? null,
           htmlLink: event.htmlLink ?? null,
           isPrivate: sql`case
-            when ${calendarEvents.privateSetByUserId} is null then ${autoPrivate}
-            else ${calendarEvents.isPrivate}
+            when ${calendarEvents.privateSetByUserId} is not null then ${calendarEvents.isPrivate}
+            when ${!qualifies} AND ${calendarEvents.crmAdmittedAt} IS NOT NULL
+              AND ${event.visibility !== "private" && event.visibility !== "confidential"}
+              then ${calendarEvents.isPrivate}
+            else ${autoPrivate}
           end`,
           matchedPersonIds: match.personIds,
           matchedOrganizationIds: match.organizationIds,

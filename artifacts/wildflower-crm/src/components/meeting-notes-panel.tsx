@@ -7,11 +7,12 @@ import {
   usePromoteMeetingActionItem,
   useRegenerateMeetingSummary,
   useGenerateMeetingNextSteps,
-  useCreateTask,
   useGetCurrentUser,
   useListPeople,
   useListOrganizations,
   useListHouseholds,
+  useListUsers,
+  useApplyMeetingNextSteps,
   getListMeetingNotesQueryKey,
   getGetMeetingNoteQueryKey,
   getListPeopleQueryKey,
@@ -450,7 +451,7 @@ function EditableMeetingNoteRow({ note, workspace }: { note: MeetingNote; worksp
                   <Badge variant="outline" className="gap-1 shrink-0">
                     <CheckCircle2 className="h-3 w-3" /> Task
                   </Badge>
-                ) : (
+                ) : !it.kind || it.kind === "task" ? (
                   <Button
                     type="button"
                     size="sm"
@@ -470,7 +471,7 @@ function EditableMeetingNoteRow({ note, workspace }: { note: MeetingNote; worksp
                   >
                     Promote to task
                   </Button>
-                )}
+                ) : <Badge variant="outline">{it.appliedAt ? "Applied" : <Link href={`/meetings/notes/${note.id}`}>Review in workspace</Link>}</Badge>}
               </li>
             ))}
           </ul>
@@ -737,10 +738,13 @@ export function AddMeetingNoteDialog({
   const [pickedContacts, setPickedContacts] = useState<PickedContact[]>([]);
   const [generateAfterSave, setGenerateAfterSave] = useState(false);
   const [proposals, setProposals] = useState<MeetingNextStepProposal[]>([]);
+  const [proposalNoteId, setProposalNoteId] = useState("");
+  const applyProposals = useApplyMeetingNextSteps();
   const [proposalOpen, setProposalOpen] = useState(false);
   const generate = useGenerateMeetingNextSteps({
     mutation: {
-      onSuccess: (result) => {
+      onSuccess: (result, variables) => {
+        setProposalNoteId(variables.id);
         setProposals(result.proposals);
         setProposalOpen(true);
       },
@@ -752,7 +756,6 @@ export function AddMeetingNoteDialog({
         }),
     },
   });
-  const createTask = useCreateTask();
 
   // Reseed from prefill each time the dialog opens so the dashboard widget
   // can reuse a single dialog instance across multiple meetings. Also reset
@@ -1136,27 +1139,7 @@ export function AddMeetingNoteDialog({
           proposals={proposals}
           onOpenChange={setProposalOpen}
           onConfirm={async (selected) => {
-            await Promise.all(
-              selected.map((proposal) =>
-                createTask.mutateAsync({
-                  data: {
-                    title: proposal.title,
-                    description: proposal.description ?? undefined,
-                    dueDate: proposal.dueDate ?? undefined,
-                    assigneeUserId: proposal.assigneeUserId ?? undefined,
-                    personIds: linkedIds.personIds.length
-                      ? linkedIds.personIds
-                      : undefined,
-                    organizationIds: linkedIds.organizationIds.length
-                      ? linkedIds.organizationIds
-                      : undefined,
-                    householdIds: linkedIds.householdIds.length
-                      ? linkedIds.householdIds
-                      : undefined,
-                  },
-                }),
-              ),
-            );
+            await applyProposals.mutateAsync({ id: proposalNoteId, data: { proposals: selected } });
             await queryClient.invalidateQueries({
               queryKey: getListTasksQueryKey(),
             });
@@ -1177,24 +1160,25 @@ export function MeetingNextStepsProposalDialog({
   proposals,
   onOpenChange,
   onConfirm,
+  inline = false,
 }: {
   open: boolean;
   proposals: MeetingNextStepProposal[];
   onOpenChange: (open: boolean) => void;
   onConfirm: (proposals: MeetingNextStepProposal[]) => Promise<void>;
+  inline?: boolean;
 }) {
   const [submitting, setSubmitting] = useState(false);
   const [draft, setDraft] = useState<MeetingNextStepProposal[]>([]);
-  useEffect(() => setDraft(proposals), [proposals]);
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-5xl max-h-[90dvh] overflow-auto sm:resize">
+  const [unchecked, setUnchecked] = useState<number[]>([]);
+  const [reviewError, setReviewError] = useState("");
+  const { data: proposalUsers = [] } = useListUsers();
+  useEffect(() => { setDraft(proposals); setUnchecked([]); setReviewError(""); }, [proposals]);
+  const content = (
+    <>
         <DialogHeader>
-          <DialogTitle>Review proposed next steps</DialogTitle>
-          <DialogDescription>
-            Edit, remove, or add proposals. Nothing is created until you
-            explicitly confirm.
-          </DialogDescription>
+          {inline ? <h3 className="font-semibold">Review proposed next steps</h3> : <DialogTitle>Review proposed next steps</DialogTitle>}
+          <p className="text-sm text-muted-foreground">Check the proposals to apply, edit their details and choose an owner. Nothing is applied until you confirm.</p>
         </DialogHeader>
         <div className="space-y-2 max-h-[65vh] overflow-y-auto">
           {draft.length === 0 && (
@@ -1207,6 +1191,13 @@ export function MeetingNextStepsProposalDialog({
               key={index}
               className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_140px_140px_auto] gap-2 items-start rounded-md border p-3"
             >
+              <label className="flex gap-2 text-sm sm:col-span-4">
+                <input type="checkbox" checked={!unchecked.includes(index)}
+                  aria-label={`Apply proposal ${index + 1}`}
+                  onChange={e => setUnchecked(items => e.target.checked ? items.filter(i => i !== index) : [...items, index])} />
+                {proposal.kind?.replaceAll("_", " ") ?? "task"}
+                {proposal.assignmentNeedsReview && <span className="text-amber-700">Unassigned — fallback owner; confirm or reassign</span>}
+              </label>
               <Textarea
                 rows={3}
                 maxLength={160}
@@ -1223,20 +1214,29 @@ export function MeetingNextStepsProposalDialog({
                 }
                 aria-label={`Proposed task ${index + 1}`}
               />
-              <Input
-                value={proposal.assigneeName ?? ""}
+              <select
+                className="h-10 rounded-md border bg-background px-2 text-sm"
+                value={proposal.assigneeUserId ?? ""}
                 onChange={(event) =>
                   setDraft((items) =>
                     items.map((item, i) =>
                       i === index
-                        ? { ...item, assigneeName: event.target.value || null }
+                        ? { ...item, assigneeUserId: event.target.value || null,
+                            assigneeName: proposalUsers.find(u => u.id === event.target.value)?.displayName ?? null,
+                            assignmentNeedsReview: false }
                         : item,
                     ),
                   )
                 }
-                placeholder="Assignee"
                 aria-label={`Assignee for proposed task ${index + 1}`}
-              />
+              >
+                <option value="">Choose owner</option>
+                {proposal.assigneeUserId && !proposalUsers.some(user => user.id === proposal.assigneeUserId) &&
+                  <option value={proposal.assigneeUserId} disabled>Unavailable owner — choose another</option>}
+                {proposalUsers.map(user => <option key={user.id} value={user.id} disabled={user.role === "read_only" || !!user.archivedAt}>
+                  {user.displayName || user.email}{user.role === "read_only" ? " — read-only account" : user.archivedAt ? " — archived" : ""}
+                </option>)}
+              </select>
               <Input
                 type="date"
                 value={proposal.dueDate ?? ""}
@@ -1256,7 +1256,7 @@ export function MeetingNextStepsProposalDialog({
                 variant="ghost"
                 size="icon"
                 onClick={() =>
-                  setDraft((items) => items.filter((_, i) => i !== index))
+                  { setDraft((items) => items.filter((_, i) => i !== index)); setUnchecked(items => items.filter(i => i !== index).map(i => i > index ? i - 1 : i)); }
                 }
                 aria-label="Delete proposed task"
               >
@@ -1271,6 +1271,20 @@ export function MeetingNextStepsProposalDialog({
                 aria-label={`Context for proposed task ${index + 1}`}
                 onChange={(event) => setDraft((items) => items.map((item, i) => i === index ? { ...item, description: event.target.value || null } : item))}
               />
+              {proposal.evidence && <p className="text-xs text-muted-foreground sm:col-span-4">Evidence: “{proposal.evidence}”</p>}
+              {(proposal.kind === "person_update" || proposal.kind === "organization_update") && <div className="sm:col-span-4 space-y-1 text-sm">
+                <p>{proposal.field}: {proposal.currentValue || "(not recorded)"} →</p>
+                <Textarea aria-label={`New profile value ${index + 1}`} value={proposal.newValue ?? ""}
+                  onChange={e => setDraft(items => items.map((p, i) => i === index ? { ...p, newValue: e.target.value } : p))} />
+              </div>}
+              {proposal.kind === "answer" && <div className="sm:col-span-4 text-sm"><p>{proposal.answer}</p><p className="text-xs text-muted-foreground">CRM evidence: {proposal.answerEvidence}</p></div>}
+              {proposal.kind === "email" && <div className="sm:col-span-4 space-y-2">
+                <Input aria-label={`Follow-up subject ${index + 1}`} value={proposal.subject ?? ""}
+                  onChange={e => setDraft(items => items.map((p, i) => i === index ? { ...p, subject: e.target.value } : p))} />
+                <Textarea rows={6} aria-label={`Follow-up body ${index + 1}`} value={proposal.body ?? ""}
+                  onChange={e => setDraft(items => items.map((p, i) => i === index ? { ...p, body: e.target.value } : p))} />
+                <p className="text-xs text-muted-foreground">Applying saves this draft only. Opening it in your mail app is a separate action; nothing is sent automatically.</p>
+              </div>}
             </div>
           ))}
           <Button
@@ -1280,6 +1294,8 @@ export function MeetingNextStepsProposalDialog({
               setDraft((items) => [
                 ...items,
                 {
+                  id: crypto.randomUUID(),
+                  kind: "task",
                   title: "",
                   assigneeUserId: null,
                   assigneeName: null,
@@ -1293,6 +1309,7 @@ export function MeetingNextStepsProposalDialog({
             <Plus className="h-4 w-4 mr-1" /> Add task
           </Button>
         </div>
+        {reviewError && <p role="alert" className="text-sm text-destructive">{reviewError}</p>}
         <DialogFooter>
           <Button
             type="button"
@@ -1305,27 +1322,32 @@ export function MeetingNextStepsProposalDialog({
             type="button"
             disabled={
               submitting ||
-              draft.length === 0 ||
-              draft.some((item) => !item.title.trim())
+              draft.every((_, i) => unchecked.includes(i)) ||
+              draft.some((item, i) => !unchecked.includes(i) && (!item.title.trim() || !item.assigneeUserId ||
+                !proposalUsers.some(u => u.id === item.assigneeUserId && !u.archivedAt && u.role !== "read_only")))
             }
             onClick={async () => {
               setSubmitting(true);
+              setReviewError("");
               try {
                 await onConfirm(
-                  draft.map((item) => ({ ...item, title: item.title.trim() })),
+                  draft.filter((_, i) => !unchecked.includes(i)).map((item) => ({ ...item, title: item.title.trim() })),
                 );
+              } catch (error) {
+                setReviewError(error instanceof Error ? error.message : "The proposals could not be applied. Review and retry.");
               } finally {
                 setSubmitting(false);
               }
             }}
             data-testid="button-confirm-create-next-steps"
           >
-            Confirm and create tasks
+            {inline ? "Apply checked items" : "Confirm and create tasks"}
           </Button>
         </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </>
   );
+  return inline ? <section className="space-y-3 rounded-lg border bg-card p-4">{content}</section> :
+    <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className="w-[calc(100vw-2rem)] sm:max-w-5xl max-h-[90dvh] overflow-auto sm:resize">{content}</DialogContent></Dialog>;
 }
 
 /** Debounced cross-entity contact picker for the unpinned dialog. */

@@ -711,7 +711,7 @@ export async function createOrganizationCommand(req: Request, res: Response, ori
 }
 router.post("/organizations", asyncHandler((req,res)=>activityCommandResponse(res,()=>createOrganizationCommand(req,res))));
 
-export async function updateOrganizationCommand(req: Request, res: Response, origin: MutationOrigin = "ui") {
+export async function updateOrganizationCommand(req: Request, res: Response, origin: MutationOrigin = "ui", expected?: { field: string; value: unknown }) {
     if (req.body && ("orgEmail" in req.body || "primaryEmail" in req.body)) {
       res.status(400).json({ error: "contact_email_required", message: "Edit organization email addresses in Contact info using the emails endpoints." });
       return;
@@ -735,6 +735,8 @@ export async function updateOrganizationCommand(req: Request, res: Response, ori
       await requireMutationActor(tx,req,origin);
       if(origin==="chief-of-staff") await requireVisibleReferences(tx,req,body);
       const [auditBefore]=await tx.select().from(organizations).where(eq(organizations.id,id)).for("update");
+      if (expected && (!auditBefore || (auditBefore as unknown as Record<string, unknown>)[expected.field] !== expected.value))
+        throw new ActivityMutationError(409, "This profile value changed. Review the current record before applying the proposal.");
       if (origin==="chief-of-staff") {
         if(!auditBefore || auditBefore.archivedAt || !canSeeIdentity(auditBefore,getViewer(req))) throw new ActivityMutationError(404,"Organization not found.");
         guardConnectorEdit(body,auditBefore);

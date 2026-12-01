@@ -25,9 +25,12 @@ import type {
   ListMeetingNotesParams,
   MeetingArtifact,
   MeetingFollowUpDraft,
+  MeetingNextStepSettings,
   MeetingNextStepsResult,
   MeetingNote,
   MeetingNoteList,
+  MeetingProcessingInput,
+  MeetingProposalSelection,
   NotFoundResponse,
   ProcessMeetingMediaBody,
   PromoteActionItemBody,
@@ -656,6 +659,285 @@ export const useDraftMeetingFollowUp = <TError = ErrorType<NotFoundResponse | vo
         TContext
       > => {
       return useMutation(getDraftMeetingFollowUpMutationOptions(options));
+    }
+    /**
+ * @summary Preview meeting proposals without saving notes or applying changes.
+ */
+export const getProcessMeetingNotesUrl = () => {
+
+
+
+
+  return `/api/meeting-notes/process`
+}
+
+export const processMeetingNotes = async (meetingProcessingInput: MeetingProcessingInput, options?: RequestInit): Promise<MeetingNextStepsResult> => {
+
+  return customFetch<MeetingNextStepsResult>(getProcessMeetingNotesUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      meetingProcessingInput,)
+  }
+);}
+
+
+
+
+export const getProcessMeetingNotesMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof processMeetingNotes>>, TError,{data: BodyType<MeetingProcessingInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof processMeetingNotes>>, TError,{data: BodyType<MeetingProcessingInput>}, TContext> => {
+
+const mutationKey = ['processMeetingNotes'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof processMeetingNotes>>, {data: BodyType<MeetingProcessingInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  processMeetingNotes(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ProcessMeetingNotesMutationResult = NonNullable<Awaited<ReturnType<typeof processMeetingNotes>>>
+    export type ProcessMeetingNotesMutationBody = BodyType<MeetingProcessingInput>
+    export type ProcessMeetingNotesMutationError = ErrorType<void>
+
+    /**
+ * @summary Preview meeting proposals without saving notes or applying changes.
+ */
+export const useProcessMeetingNotes = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof processMeetingNotes>>, TError,{data: BodyType<MeetingProcessingInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof processMeetingNotes>>,
+        TError,
+        {data: BodyType<MeetingProcessingInput>},
+        TContext
+      > => {
+      return useMutation(getProcessMeetingNotesMutationOptions(options));
+    }
+    /**
+ * @summary Apply explicitly selected meeting proposals. Never sends mail.
+ */
+export const getApplyMeetingNextStepsUrl = (id: string,) => {
+
+
+
+
+  return `/api/meeting-notes/${id}/apply-next-steps`
+}
+
+export const applyMeetingNextSteps = async (id: string,
+    meetingProposalSelection: MeetingProposalSelection, options?: RequestInit): Promise<MeetingNote> => {
+
+  return customFetch<MeetingNote>(getApplyMeetingNextStepsUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      meetingProposalSelection,)
+  }
+);}
+
+
+
+
+export const getApplyMeetingNextStepsMutationOptions = <TError = ErrorType<BadRequestResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyMeetingNextSteps>>, TError,{id: string;data: BodyType<MeetingProposalSelection>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof applyMeetingNextSteps>>, TError,{id: string;data: BodyType<MeetingProposalSelection>}, TContext> => {
+
+const mutationKey = ['applyMeetingNextSteps'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof applyMeetingNextSteps>>, {id: string;data: BodyType<MeetingProposalSelection>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  applyMeetingNextSteps(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApplyMeetingNextStepsMutationResult = NonNullable<Awaited<ReturnType<typeof applyMeetingNextSteps>>>
+    export type ApplyMeetingNextStepsMutationBody = BodyType<MeetingProposalSelection>
+    export type ApplyMeetingNextStepsMutationError = ErrorType<BadRequestResponse | void>
+
+    /**
+ * @summary Apply explicitly selected meeting proposals. Never sends mail.
+ */
+export const useApplyMeetingNextSteps = <TError = ErrorType<BadRequestResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyMeetingNextSteps>>, TError,{id: string;data: BodyType<MeetingProposalSelection>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof applyMeetingNextSteps>>,
+        TError,
+        {id: string;data: BodyType<MeetingProposalSelection>},
+        TContext
+      > => {
+      return useMutation(getApplyMeetingNextStepsMutationOptions(options));
+    }
+    export const getGetMeetingNextStepSettingsUrl = () => {
+
+
+
+
+  return `/api/meeting-next-step-settings`
+}
+
+export const getMeetingNextStepSettings = async ( options?: RequestInit): Promise<MeetingNextStepSettings> => {
+
+  return customFetch<MeetingNextStepSettings>(getGetMeetingNextStepSettingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMeetingNextStepSettingsQueryKey = () => {
+    return [
+    `/api/meeting-next-step-settings`
+    ] as const;
+    }
+
+
+export const getGetMeetingNextStepSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getMeetingNextStepSettings>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMeetingNextStepSettings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMeetingNextStepSettingsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMeetingNextStepSettings>>> = ({ signal }) => getMeetingNextStepSettings({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMeetingNextStepSettings>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMeetingNextStepSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getMeetingNextStepSettings>>>
+export type GetMeetingNextStepSettingsQueryError = ErrorType<unknown>
+
+
+
+export function useGetMeetingNextStepSettings<TData = Awaited<ReturnType<typeof getMeetingNextStepSettings>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMeetingNextStepSettings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMeetingNextStepSettingsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+/**
+ * @summary Admin-only fallback ownership setting.
+ */
+export const getUpdateMeetingNextStepSettingsUrl = () => {
+
+
+
+
+  return `/api/meeting-next-step-settings`
+}
+
+export const updateMeetingNextStepSettings = async (meetingNextStepSettings: MeetingNextStepSettings, options?: RequestInit): Promise<MeetingNextStepSettings> => {
+
+  return customFetch<MeetingNextStepSettings>(getUpdateMeetingNextStepSettingsUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      meetingNextStepSettings,)
+  }
+);}
+
+
+
+
+export const getUpdateMeetingNextStepSettingsMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateMeetingNextStepSettings>>, TError,{data: BodyType<MeetingNextStepSettings>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateMeetingNextStepSettings>>, TError,{data: BodyType<MeetingNextStepSettings>}, TContext> => {
+
+const mutationKey = ['updateMeetingNextStepSettings'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateMeetingNextStepSettings>>, {data: BodyType<MeetingNextStepSettings>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateMeetingNextStepSettings(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateMeetingNextStepSettingsMutationResult = NonNullable<Awaited<ReturnType<typeof updateMeetingNextStepSettings>>>
+    export type UpdateMeetingNextStepSettingsMutationBody = BodyType<MeetingNextStepSettings>
+    export type UpdateMeetingNextStepSettingsMutationError = ErrorType<void>
+
+    /**
+ * @summary Admin-only fallback ownership setting.
+ */
+export const useUpdateMeetingNextStepSettings = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateMeetingNextStepSettings>>, TError,{data: BodyType<MeetingNextStepSettings>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateMeetingNextStepSettings>>,
+        TError,
+        {data: BodyType<MeetingNextStepSettings>},
+        TContext
+      > => {
+      return useMutation(getUpdateMeetingNextStepSettingsMutationOptions(options));
     }
     /**
  * @summary OCR a handwritten-note image or transcribe a meeting recording or dictated voice note already uploaded to private object storage.

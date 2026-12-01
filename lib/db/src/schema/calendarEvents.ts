@@ -67,6 +67,11 @@ export const calendarEvents = pgTable(
     matchedPersonIds: text("matched_person_ids").array(),
     matchedOrganizationIds: text("matched_organization_ids").array(),
     matchedHouseholdIds: text("matched_household_ids").array(),
+    // Historical admission, not current eligibility (which is derived).
+    // Once admitted, loss of a CRM match requires explicit archive review.
+    // DEFAULT now() also preserves historical rows when managed Publish adds
+    // the column. Sync explicitly inserts NULL for new trip-only rows.
+    crmAdmittedAt: timestamp("crm_admitted_at", { withTimezone: true }).defaultNow(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
