@@ -12934,6 +12934,15 @@ export type ListPeopleParams = {
 includeArchived?: IncludeArchivedQueryParameter;
 search?: string;
 nameOrder?: ListPeopleNameOrder;
+/**
+ * Allowlisted whole-dataset ordering. Null/blank values sort last; id ascending breaks ties. Overrides nameOrder.
+ */
+sortBy?: ListPeopleSortBy;
+sortDirection?: ListPeopleSortDirection;
+/**
+ * list returns only identity, archive/timestamps, home region, owner, priority/capacity/connection/enthusiasm, newsletter, interests/regions and the existing contact/giving/affiliation rollups. It excludes detail notes, biographies, social links and other detail-only fields. Limited to 500 rows; default detail projection preserves existing consumers. Full records remain available at GET /people/{id}.
+ */
+projection?: ListPeopleProjection;
 deceased?: boolean;
 /**
  * When `false`, exclude people who hold a current role at the Wildflower Foundation organization (internal staff / "foundation partners"). Omit or `true` to include everyone.
@@ -13028,6 +13037,43 @@ export type ListPeopleNameOrder = typeof ListPeopleNameOrder[keyof typeof ListPe
 export const ListPeopleNameOrder = {
   asc: 'asc',
   desc: 'desc',
+} as const;
+
+export type ListPeopleSortBy = typeof ListPeopleSortBy[keyof typeof ListPeopleSortBy];
+
+
+export const ListPeopleSortBy = {
+  priority: 'priority',
+  name: 'name',
+  status: 'status',
+  region: 'region',
+  capacity: 'capacity',
+  priorityTier: 'priorityTier',
+  lastContacted: 'lastContacted',
+  lifetimeGiving: 'lifetimeGiving',
+  lastGift: 'lastGift',
+  openAsks: 'openAsks',
+  activeFunders: 'activeFunders',
+  connectionStatus: 'connectionStatus',
+  newsletter: 'newsletter',
+  enthusiasm: 'enthusiasm',
+  owner: 'owner',
+} as const;
+
+export type ListPeopleSortDirection = typeof ListPeopleSortDirection[keyof typeof ListPeopleSortDirection];
+
+
+export const ListPeopleSortDirection = {
+  asc: 'asc',
+  desc: 'desc',
+} as const;
+
+export type ListPeopleProjection = typeof ListPeopleProjection[keyof typeof ListPeopleProjection];
+
+
+export const ListPeopleProjection = {
+  list: 'list',
+  detail: 'detail',
 } as const;
 
 export type ListPeopleLifetimeGivingPresence = typeof ListPeopleLifetimeGivingPresence[keyof typeof ListPeopleLifetimeGivingPresence];

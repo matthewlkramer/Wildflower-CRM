@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { useTableState, sortRows, SortableTH } from "@/lib/table-helpers";
+import { useTableState, SortableTH } from "@/lib/table-helpers";
 import {
   useListPeople,
   getListPeopleQueryKey,
@@ -100,6 +100,7 @@ import {
 } from "@/components/ui/pagination";
 import { PageJumper } from "@/components/page-jumper";
 import { personDisplayName } from "@/lib/person";
+import { allSelectedLoaded } from "@/lib/merge-gate";
 
 const PAGE_SIZE = 50;
 // Capacity column + filter — same enum + labels we use on funders, just
@@ -137,11 +138,6 @@ function newsletterStatus(p: Person): NewsletterStatus {
   if (p.newsletter) return "subscribed";
   return "not_subscribed";
 }
-const NEWSLETTER_SORT: Record<NewsletterStatus, number> = {
-  subscribed: 2,
-  not_subscribed: 1,
-  unsubscribed: 0,
-};
 
 // Inline-edit draft for the per-row pencil. Only the simple enum cells are
 // editable inline; everything relational lives on the detail page. "__none__"
@@ -577,12 +573,11 @@ export default function Individuals() {
   );
 
   const ts = useTableState("individuals");
-  const nameOrder = viewMode === "list" && ts.sort.key === "name" ? ts.sort.dir : undefined;
-  const sortActive = ts.sort.key !== null && !nameOrder;
   const params: ListPeopleParams = {
-    limit: viewMode === "kanban" ? 500 : (sortActive ? 10000 : PAGE_SIZE),
-    page: viewMode === "kanban" ? 1 : (sortActive ? 1 : page),
-    ...(nameOrder ? { nameOrder } : {}),
+    limit: viewMode === "kanban" ? 500 : PAGE_SIZE,
+    page: viewMode === "kanban" ? 1 : page,
+    projection: "list",
+    ...(viewMode === "list" && ts.sort.key ? { sortBy: ts.sort.key as ListPeopleParams["sortBy"], sortDirection: ts.sort.dir } : {}),
     ...(isAdmin && showArchived ? { includeArchived: true } : {}),
     ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
     // Hide deceased people unless the "Show deceased" toggle is on.
@@ -621,6 +616,9 @@ export default function Individuals() {
   const total = data?.pagination.total ?? 0;
   const kanbanTruncated = viewMode === "kanban" && total > rows.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  useEffect(() => {
+    if (data && viewMode === "list" && page > totalPages) setPage(totalPages);
+  }, [data, viewMode, page, totalPages, setPage]);
   const regionNames = useRegionNameMap();
   const userNames = useUserNameMap();
 
@@ -646,6 +644,8 @@ export default function Individuals() {
     [mergeQueries],
   );
   const mergeLoading = mergeOpen && mergeQueries.some((q) => q.isLoading);
+  const mergeLoadError = mergeQueries.some((q) => q.isError);
+  const mergeReady = allSelectedLoaded(mergeRecords.length, mergeIds.length, mergeLoadError);
 
   const mergeFields = useMemo<MergeField[]>(
     () => [
@@ -1023,52 +1023,7 @@ export default function Individuals() {
     [filterRegistry, filtersState],
   );
 
-  const CAPACITY_ORDER: Record<string, number> = {
-    tier_1k_10k: 0, tier_10k_50k: 1, tier_50k_250k: 2, tier_250k_1m: 3, tier_1m_plus: 4,
-  };
-  const PRIORITY_ORDER: Record<string, number> = { top: 4, high: 3, medium: 2, low: 1 };
-  const sortedRows = useMemo(
-    () =>
-      nameOrder ? rows : sortRows(
-        rows,
-        {
-          priority: (r) => (r.priority === "top" ? 1 : 0),
-          name: (r) => displayPersonName(r, viewer).toLowerCase(),
-          status: (r) => (r.deceased ? 1 : 0),
-          region: (r) =>
-            r.currentHomeRegionId
-              ? (regionNames.get(r.currentHomeRegionId) ?? r.currentHomeRegionId)
-              : null,
-          capacity: (r) =>
-            r.capacityRating ? (CAPACITY_ORDER[r.capacityRating] ?? 0) : null,
-          priorityTier: (r) =>
-            r.priority ? (PRIORITY_ORDER[r.priority] ?? 0) : null,
-          lastContacted: (r) => r.lastContacted ?? null,
-          lifetimeGiving: (r) =>
-            r.lifetimeGiving != null ? Number(r.lifetimeGiving) : null,
-          lastGift: (r) => r.mostRecentGiftDate ?? null,
-          openAsks: (r) => r.openOpportunityCount ?? null,
-          activeFunders: (r) => (r.activeOrganizationNames ?? []).length || null,
-          connectionStatus: (r) => r.connectionStatus ?? null,
-          newsletter: (r) => NEWSLETTER_SORT[newsletterStatus(r)],
-          enthusiasm: (r) => r.enthusiasm ?? null,
-          owner: (r) =>
-            r.ownerUserId
-              ? (userNames.get(r.ownerUserId) ?? r.ownerUserId).toLowerCase()
-              : null,
-        },
-        ts.sort,
-      ),
-    [rows, ts.sort, nameOrder, regionNames, userNames, viewer],
-  );
-  const pagedRows = useMemo(() => {
-    if (!sortActive) return sortedRows;
-    // Clamp page to the available range so a stale persisted page (or a
-    // filter narrowing the dataset) doesn't render a blank table body.
-    const maxPage = Math.max(1, Math.ceil(sortedRows.length / PAGE_SIZE));
-    const safePage = Math.min(Math.max(1, page), maxPage);
-    return sortedRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-  }, [sortActive, sortedRows, page]);
+  const pagedRows = rows;
 
   const hasActiveFilters =
     !!search ||
@@ -1428,6 +1383,7 @@ export default function Individuals() {
                   align={c.align}
                   className={c.thClassName}
                   {...ts}
+                  toggleSort={(key) => { ts.toggleSort(key); setPage(1); }}
                 >
                   {c.header ?? c.label}
                 </SortableTH>
@@ -1503,7 +1459,20 @@ export default function Individuals() {
         }
         onDone={(r) => selection.removeMany(r.succeededIds)}
       />
-      {mergeOpen && !mergeLoading && mergeRecords.length >= 2 && (
+      {mergeOpen && !mergeReady && (
+        <div role={mergeLoadError ? "alert" : "status"} className="rounded-md border p-3 text-sm">
+          {mergeLoadError
+            ? "Could not load all selected people. No records have been merged."
+            : `Loading selected people (${mergeRecords.length}/${mergeIds.length})…`}
+          {mergeLoadError && (
+            <Button variant="outline" size="sm" className="ml-2" onClick={() => { void Promise.all(mergeQueries.map((q) => q.refetch())); }}>
+              Retry
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" className="ml-2" onClick={() => setMergeOpen(false)}>Cancel</Button>
+        </div>
+      )}
+      {mergeOpen && !mergeLoading && mergeReady && mergeRecords.length >= 2 && (
         <MergeDialog
           open={mergeOpen}
           onOpenChange={setMergeOpen}

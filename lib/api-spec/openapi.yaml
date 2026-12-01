@@ -3848,6 +3848,15 @@ paths:
         - { $ref: "#/components/parameters/IncludeArchivedQuery" }
         - { name: search, in: query, schema: { type: string } }
         - { name: nameOrder, in: query, schema: { type: string, enum: [asc, desc] } }
+        - name: sortBy
+          in: query
+          description: Allowlisted whole-dataset ordering. Null/blank values sort last; id ascending breaks ties. Overrides nameOrder.
+          schema: { type: string, enum: [priority, name, status, region, capacity, priorityTier, lastContacted, lifetimeGiving, lastGift, openAsks, activeFunders, connectionStatus, newsletter, enthusiasm, owner] }
+        - { name: sortDirection, in: query, schema: { type: string, enum: [asc, desc], default: asc } }
+        - name: projection
+          in: query
+          description: "list returns only identity, archive/timestamps, home region, owner, priority/capacity/connection/enthusiasm, newsletter, interests/regions and the existing contact/giving/affiliation rollups. It excludes detail notes, biographies, social links and other detail-only fields. Limited to 500 rows; default detail projection preserves existing consumers. Full records remain available at GET /people/{id}."
+          schema: { type: string, enum: [list, detail], default: detail }
         - { name: deceased, in: query, schema: { type: boolean } }
         - {
             name: showFoundationPartners,

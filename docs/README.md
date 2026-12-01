@@ -76,6 +76,10 @@ unverified and confirm against code before relying on it.
 
 ## Other canonical documents
 
+- [`individuals-list-performance.md`](individuals-list-performance.md) — current
+  Individuals server paging/sorting, bounded projection, saved-view cache scope,
+  isolated benchmarks, verification limits and release notes.
+
 - [`integrations/chief-of-staff-mcp.md`](integrations/chief-of-staff-mcp.md) —
   six bearer-only reads, guarded CRM writes, and admin-only feedback review delegated to Matt; restoration and release checks.
 

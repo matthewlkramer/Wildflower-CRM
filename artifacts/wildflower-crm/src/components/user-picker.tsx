@@ -9,13 +9,8 @@ import {
   type InlineSelectOption,
 } from "@/components/inline-edit";
 
-export function userDisplayName(u: User): string {
-  const dn = u.displayName?.trim();
-  if (dn) return dn;
-  const full = [u.firstName, u.lastName].filter(Boolean).join(" ").trim();
-  if (full) return full;
-  return u.email;
-}
+import { userDisplayName } from "@workspace/api-zod";
+export { userDisplayName };
 
 /**
  * Whether a user row has a usable identity to show as an assignable owner.

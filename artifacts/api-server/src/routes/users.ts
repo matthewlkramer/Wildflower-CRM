@@ -1,15 +1,10 @@
+import { userPickerVisibility } from "../lib/userDirectory";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import { users, type User } from "@workspace/db/schema";
 import {
-  and,
   asc,
   eq,
-  isNotNull,
-  isNull,
-  like,
-  not,
-  or,
   sql,
 } from "drizzle-orm";
 import { requireAuth } from "../middlewares/requireAuth";
@@ -142,19 +137,13 @@ router.get(
     // never assignable owners. A row counts as usable if it has any name OR a
     // real (non-placeholder) email. Applied only to the default (picker) path;
     // the admin archive screen (?includeArchived=true) still sees everything.
-    const hasUsableIdentity = or(
-      not(like(users.email, "%@unknown.com")),
-      isNotNull(users.firstName),
-      isNotNull(users.lastName),
-      isNotNull(users.displayName),
-    );
     const rows = await db
       .select()
       .from(users)
       .where(
         includeArchived
           ? undefined
-          : and(isNull(users.archivedAt), hasUsableIdentity),
+          : userPickerVisibility,
       )
       .orderBy(asc(users.email));
     res.json(rows.map(publicUser));

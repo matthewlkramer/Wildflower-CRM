@@ -4,7 +4,7 @@ description: CRM list pages display a computed name; the server default order mu
 ---
 
 The Individuals (people) list renders the entity's *display name*
-(`personDisplayName` = full_name -> first+last -> nickname -> "Person <id>"),
+(`personDisplayName` = preferred+last -> full_name -> first+last -> "Person <id>"),
 but the server list query historically defaulted to `ORDER BY last_name,
 first_name`. That makes the default (un-clicked) list look unsorted next to the
 visible "First Last" name and disagree with the client click-to-sort order. The

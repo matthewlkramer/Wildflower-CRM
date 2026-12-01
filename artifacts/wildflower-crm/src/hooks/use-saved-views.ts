@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@clerk/react";
 import {
   useListSavedViews,
   useCreateSavedView,
@@ -35,24 +36,24 @@ export type SavedView<T> = {
   creatorUserId: string;
 };
 
-function pinnedKey(listKey: string): string {
-  return `wfcrm.savedViews.pinned.${listKey}`;
+function pinnedKey(listKey: string, userId: string): string {
+  return `wfcrm.savedViews.pinned.${userId}.${listKey}`;
 }
 
-function readPinned(listKey: string): string | null {
+function readPinned(listKey: string, userId: string): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return window.localStorage.getItem(pinnedKey(listKey));
+    return window.localStorage.getItem(pinnedKey(listKey, userId));
   } catch {
     return null;
   }
 }
 
-function writePinned(listKey: string, id: string | null) {
+function writePinned(listKey: string, userId: string, id: string | null) {
   if (typeof window === "undefined") return;
   try {
-    if (id === null) window.localStorage.removeItem(pinnedKey(listKey));
-    else window.localStorage.setItem(pinnedKey(listKey), id);
+    if (id === null) window.localStorage.removeItem(pinnedKey(listKey, userId));
+    else window.localStorage.setItem(pinnedKey(listKey, userId), id);
   } catch {
     /* quota / disabled — ignore */
   }
@@ -147,16 +148,28 @@ export function useSavedViews<T extends object>({
   isDefault,
 }: UseSavedViewsOptions<T>): UseSavedViewsResult<T> {
   const queryClient = useQueryClient();
+  const { userId, sessionId, isLoaded, isSignedIn } = useAuth();
+  const scope = JSON.stringify([userId, sessionId, listKey]);
   const listQueryKey = useMemo(
-    () => getListSavedViewsQueryKey({ listKey }),
-    [listKey],
+    () => [...getListSavedViewsQueryKey({ listKey }), { userId, sessionId }],
+    [listKey, userId, sessionId],
   );
   const invalidate = useCallback(
     () => queryClient.invalidateQueries({ queryKey: listQueryKey }),
     [queryClient, listQueryKey],
   );
 
-  const { data, isLoading, isSuccess } = useListSavedViews({ listKey });
+  // Existing global freshness is one minute. Reuse this small, rarely changing
+  // list for five minutes, including remounts; invalidation still refetches.
+  // Scope by Clerk identity AND session so a new login cannot reuse private data.
+  const { data, isLoading, isSuccess } = useListSavedViews({ listKey }, {
+    query: {
+      queryKey: listQueryKey,
+      enabled: !!(isLoaded && isSignedIn && userId && sessionId),
+      staleTime: 5 * 60_000,
+      gcTime: 10 * 60_000,
+    },
+  });
   const { data: me } = useGetCurrentUser();
   const currentUserId = me?.id ?? null;
 
@@ -174,51 +187,67 @@ export function useSavedViews<T extends object>({
   // stores `state` as opaque jsonb so we cast it to T at the boundary.
   const views = useMemo<SavedView<T>[]>(
     () =>
-      (data?.data ?? []).map((v) => ({
+      (isSignedIn ? data?.data ?? [] : []).map((v) => ({
         id: v.id,
         name: v.name,
         visibility: v.visibility,
         creatorUserId: v.creatorUserId,
         state: v.state as T,
       })),
-    [data],
+    [data, isSignedIn],
   );
 
-  const [pinnedId, setPinnedId] = useState<string | null>(() =>
-    readPinned(listKey),
-  );
+  const [pin, setPin] = useState<{ scope: string; id: string | null }>(() => ({
+    scope, id: userId ? readPinned(listKey, userId) : null,
+  }));
+  const pinnedId = pin.scope === scope ? pin.id : userId ? readPinned(listKey, userId) : null;
 
   // Auto-apply pinned view once per mount, but only if the page is
   // currently in its default state. We wait for the views list to
   // succeed — gating on isLoading alone would treat a network error as
   // "list is empty" and wrongly clear a valid pinned id.
-  const didAutoApplyRef = useRef(false);
+  const didAutoApplyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (didAutoApplyRef.current) return;
+    if (didAutoApplyRef.current === scope) return;
     if (!isSuccess) return;
-    didAutoApplyRef.current = true;
-    if (!pinnedId) return;
-    const v = views.find((x) => x.id === pinnedId);
+    didAutoApplyRef.current = scope;
+    let candidate = pinnedId;
+    // Migrate the old device-level preference only after the authorized list
+    // confirms that the view is visible to this session. Never copy view data.
+    if (!candidate && userId && typeof window !== "undefined") {
+      try {
+        const legacyKey = `wfcrm.savedViews.pinned.${listKey}`;
+        const legacyId = window.localStorage.getItem(legacyKey);
+        if (legacyId && views.some((v) => v.id === legacyId)) {
+          candidate = legacyId;
+          writePinned(listKey, userId, legacyId);
+          window.localStorage.removeItem(legacyKey);
+          setPin({ scope, id: legacyId });
+        }
+      } catch { /* disabled localStorage */ }
+    }
+    if (!candidate) return;
+    const v = views.find((x) => x.id === candidate);
     if (v && isDefault(current)) {
       apply(v.state);
     } else if (!v) {
       // Pinned id refers to a view that no longer exists (deleted on
       // another device). Clear the dangling pointer. Safe to do here
       // because we only enter this branch on a successful response.
-      writePinned(listKey, null);
-      setPinnedId(null);
+      if (userId) writePinned(listKey, userId, null);
+      setPin({ scope, id: null });
     }
     // Intentionally empty deps beyond `isSuccess` — first-mount-only.
     // Including current/apply would create an infinite re-apply loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSuccess]);
+  }, [isSuccess, scope]);
 
   const setPinned = useCallback(
     (id: string | null) => {
-      writePinned(listKey, id);
-      setPinnedId(id);
+      if (userId) writePinned(listKey, userId, id);
+      setPin({ scope, id });
     },
-    [listKey],
+    [listKey, userId, scope],
   );
 
   const activeId = useMemo(() => {

@@ -15,6 +15,8 @@ export const ExportPeopleCsvQueryParams = zod.object({
   "fields": zod.coerce.string().optional()
 })
 
+export const listPeopleQuerySortDirectionDefault = `asc`;
+export const listPeopleQueryProjectionDefault = `detail`;
 export const listPeopleQueryLimitDefault = 50;
 export const listPeopleQueryLimitMax = 10000;
 
@@ -26,6 +28,9 @@ export const ListPeopleQueryParams = zod.object({
   "includeArchived": zod.coerce.boolean().optional().describe('Admin-only: when true, include archived (soft-deleted) rows. Ignored for non-admins — they never see archived rows even if this is passed.'),
   "search": zod.coerce.string().optional(),
   "nameOrder": zod.enum(['asc', 'desc']).optional(),
+  "sortBy": zod.enum(['priority', 'name', 'status', 'region', 'capacity', 'priorityTier', 'lastContacted', 'lifetimeGiving', 'lastGift', 'openAsks', 'activeFunders', 'connectionStatus', 'newsletter', 'enthusiasm', 'owner']).optional().describe('Allowlisted whole-dataset ordering. Null\/blank values sort last; id ascending breaks ties. Overrides nameOrder.'),
+  "sortDirection": zod.enum(['asc', 'desc']).default(listPeopleQuerySortDirectionDefault),
+  "projection": zod.enum(['list', 'detail']).default(listPeopleQueryProjectionDefault).describe('list returns only identity, archive\/timestamps, home region, owner, priority\/capacity\/connection\/enthusiasm, newsletter, interests\/regions and the existing contact\/giving\/affiliation rollups. It excludes detail notes, biographies, social links and other detail-only fields. Limited to 500 rows; default detail projection preserves existing consumers. Full records remain available at GET \/people\/{id}.'),
   "deceased": zod.coerce.boolean().optional(),
   "showFoundationPartners": zod.coerce.boolean().optional().describe('When `false`, exclude people who hold a current role at the Wildflower Foundation organization (internal staff \/ \"foundation partners\"). Omit or `true` to include everyone.'),
   "regionId": zod.coerce.string().optional(),

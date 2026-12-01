@@ -10,13 +10,14 @@ import {
   addresses,
   connectionEnthusiasmHistory,
   households,
+  regions,
+  users,
 } from "@workspace/db/schema";
 import { getAppUser } from "../lib/appRequest";
 import {
   and,
   asc,
   count,
-  desc,
   eq,
   getTableColumns,
   ilike,
@@ -31,6 +32,8 @@ import {
   UpdatePersonBody,
   BulkUpdatePeopleBody,
   BulkArchivePeopleBody,
+  regionDisplayName,
+  userDisplayName,
 } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/requireAuth";
 import { personLastContactedExpr } from "../lib/contactLastContact";
@@ -75,6 +78,7 @@ import {
 } from "../lib/csvExportFields";
 import { syncPersonToFlodeskInBackground } from "../lib/flodeskSync";
 import { generateRelationshipSummary } from "../lib/relationshipSummary";
+import { userPickerVisibility } from "../lib/userDirectory";
 
 // JSON object shape carried by the active/past organization-name aggregates so
 // the consumer can mask anonymous org names server-side (see maskOrgNameList).
@@ -222,12 +226,13 @@ const peopleOpenOppCountExpr = sql`(
   SELECT COUNT(*)::int FROM opportunities_and_pledges
     WHERE individual_giver_person_id = ${PEOPLE_ID} AND status = 'open'
 )`;
-// True when the person holds at least one current funder or org role.
+// Funders are organizations; the retired funder_id column no longer exists.
+// True when the person holds at least one current organization role.
 const peopleActiveAffiliationExists = sql`EXISTS (
   SELECT 1 FROM people_entity_roles per
   WHERE per.person_id = ${PEOPLE_ID}
     AND per.current = 'current'
-    AND (per.funder_id IS NOT NULL OR per.organization_id IS NOT NULL)
+    AND per.organization_id IS NOT NULL
 )`;
 
 // The Wildflower Foundation organization (name "Wildflower Foundation", email
@@ -310,6 +315,67 @@ const peopleListSelect = {
     ) o
   )`.as("past_organization_names"),
 };
+
+// Deliberate allowlist: future person/detail fields never enter table payloads.
+const peopleTableSelect = {
+  id: people.id, firstName: people.firstName, lastName: people.lastName,
+  nickname: people.nickname, fullName: people.fullName,
+  anonymous: people.anonymous, deceased: people.deceased,
+  archivedAt: people.archivedAt, createdAt: people.createdAt, updatedAt: people.updatedAt,
+  ownerUserId: people.ownerUserId, currentHomeRegionId: people.currentHomeRegionId,
+  priority: people.priority, capacityRating: people.capacityRating,
+  connectionStatus: people.connectionStatus, enthusiasm: people.enthusiasm,
+  newsletter: people.newsletter, unsubscribedToNewsletter: people.unsubscribedToNewsletter,
+  interestsAges: people.interestsAges, interestsThematic: people.interestsThematic,
+  interestsGovModels: people.interestsGovModels, regionIds: people.regionIds,
+  lastContacted: peopleListSelect.lastContacted,
+  lifetimeGiving: peopleListSelect.lifetimeGiving,
+  mostRecentGiftDate: peopleListSelect.mostRecentGiftDate,
+  openOpportunityCount: peopleListSelect.openOpportunityCount,
+  activeOrganizationNames: peopleListSelect.activeOrganizationNames,
+  pastOrganizationNames: peopleListSelect.pastOrganizationNames,
+};
+
+async function peopleListOrder(q: ReturnType<typeof ListPeopleQueryParams.parse>, viewer: Viewer) {
+  const name = (q.nameOrder || q.sortBy === "name" || q.projection === "list") && viewer.role !== "admin"
+    ? sql`case when ${people.anonymous} and ${people.ownerUserId} is distinct from ${viewer.id}
+        then ${ANON_LABEL.toLowerCase()} else ${peopleDisplayNameOrder} end`
+    : peopleDisplayNameOrder;
+  let expression: SQL = name;
+  const expressions: Record<string, SQL> = {
+    name,
+    priority: sql`case when ${people.priority} = 'top' then 1 else 0 end`,
+    priorityTier: sql`case ${people.priority} when 'top' then 4 when 'high' then 3 when 'medium' then 2 when 'low' then 1 end`,
+    status: sql`case when ${people.deceased} then 1 else 0 end`,
+    capacity: sql`case ${people.capacityRating} when 'tier_1k_10k' then 0 when 'tier_10k_50k' then 1 when 'tier_50k_250k' then 2 when 'tier_250k_1m' then 3 when 'tier_1m_plus' then 4 end`,
+    lastContacted: peopleLastContactedExpr(),
+    lifetimeGiving: peopleLifetimeGivingExpr,
+    lastGift: peopleMostRecentGiftExpr,
+    openAsks: peopleOpenOppCountExpr,
+    activeFunders: sql`nullif((select count(distinct per.organization_id) from people_entity_roles per where per.person_id = ${PEOPLE_ID} and per.current = 'current'), 0)`,
+    connectionStatus: sql`nullif(${people.connectionStatus}::text, '')`,
+    enthusiasm: sql`nullif(${people.enthusiasm}::text, '')`,
+    newsletter: sql`case when ${people.unsubscribedToNewsletter} then 0 when ${people.newsletter} then 2 else 1 end`,
+  };
+  if (q.sortBy === "region" || q.sortBy === "owner") {
+    // Only small reference tables are read in memory, never the matching people.
+    // Share display-label authorities rather than ordering by opaque foreign IDs.
+    const labels = q.sortBy === "region"
+      ? await db.select().from(regions).where(isNull(regions.archivedAt)).then((rows) => {
+          const byId = new Map(rows.map((r) => [r.id, r]));
+          return rows.map((r) => [r.id, regionDisplayName(r, byId)] as const);
+        })
+      : await db.select({ id: users.id, displayName: users.displayName, firstName: users.firstName, lastName: users.lastName, email: users.email }).from(users).where(userPickerVisibility).then((rows) => rows.map((r) => [r.id, userDisplayName(r).toLowerCase()] as const));
+    const column = q.sortBy === "region" ? people.currentHomeRegionId : people.ownerUserId;
+    expression = labels.length
+      ? sql`lower(nullif(case ${column} ${sql.join(labels.map(([id, label]) => sql`when ${id} then ${label}`), sql` `)} else ${column} end, ''))`
+      : sql`lower(nullif(${column}, ''))`;
+  } else {
+    expression = expressions[q.sortBy ?? "name"];
+  }
+  const direction = q.sortBy ? q.sortDirection : q.nameOrder;
+  return [direction === "desc" ? sql`${expression} desc nulls last` : sql`${expression} asc nulls last`, asc(people.id)];
+}
 
 // Build the WHERE clause for the people list from the request's query params.
 // Shared verbatim by the JSON list endpoint and the CSV export endpoint so
@@ -490,19 +556,16 @@ router.get(
     const built = await buildPeopleListWhere(req, res);
     if (!built) return;
     const { q, where } = built;
-    const { limit, page, offset } = parsePagination(q);
+    const { limit, page, offset } = parsePagination(q.projection === "list" ? { ...q, limit: Math.min(q.limit ?? 50, 500) } : q);
     const viewer = getViewer(req);
-    const displayOrder = q.nameOrder && viewer.role !== "admin"
-      ? sql`case when ${people.anonymous} and ${people.ownerUserId} is distinct from ${viewer.id}
-          then ${ANON_LABEL.toLowerCase()} else ${peopleDisplayNameOrder} end`
-      : peopleDisplayNameOrder;
+    const order = await peopleListOrder(q, viewer);
     const [rows, [{ value: total } = { value: 0 }]] = await Promise.all([
       db
-        .select(peopleListSelect)
+        .select(q.projection === "list" ? peopleTableSelect : peopleListSelect)
         .from(people)
         .where(where)
         // Tiebreak on id so offset pagination is stable for duplicate names.
-        .orderBy(q.nameOrder === "desc" ? desc(displayOrder) : asc(displayOrder), asc(people.id))
+        .orderBy(...order)
         .limit(limit)
         .offset(offset),
       db.select({ value: count() }).from(people).where(where),
