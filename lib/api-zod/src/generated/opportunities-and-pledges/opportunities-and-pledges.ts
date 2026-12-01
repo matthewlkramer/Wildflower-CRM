@@ -312,6 +312,7 @@ export const GetOpportunityOrPledgeResponse = zod.object({
 }).describe('The two independently-tracked reconciliation lanes for a unit of money (INV-4). funding = the accounting\/evidence side (QuickBooks\/Stripe); crmRecord = the donor-record side. Derived, never a stored source of truth. crmRecord is null where a donor lane does not apply (e.g. a Stripe payout, which is a batch with no single donor).').optional().describe('Two-lane reconciliation status (INV-4), derived read-only from quickbooksTieStatus + Donor XOR. funding mirrors the QB tie; crmRecord is always confirmed (a gift is itself the confirmed CRM record). Present on list\/detail reads, omitted from bare mutation responses.'),
   "tags": zod.string().nullish().describe('Comma-separated free-text tags. Historical records may contain prefixed legacy coding-form reference attributes (circle, series, notes, memo).'),
   "thankYouSentAt": zod.string().date().nullish().describe('Date the linked thank-you email was sent. Snapshot of emailMessages.sentAt at link time.'),
+  "thankYouNotNeeded": zod.boolean().optional().describe('Explicit, reversible staff decision; does not record a sent acknowledgement.'),
   "thankYouEmailMessageId": zod.string().nullish().describe('FK to the email_messages row that was identified as the thank-you. Read-only; set via \/link-thank-you-email or the thank_you_acknowledgment proposal accept.'),
   "thankYouAttachments": zod.array(zod.object({
   "id": zod.string(),

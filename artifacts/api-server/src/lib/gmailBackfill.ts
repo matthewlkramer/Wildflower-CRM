@@ -1,4 +1,5 @@
 import { db } from "@workspace/db";
+import { gmailIsDraft } from "./emailDeliveryState";
 import {
   emailMessages,
   emailAttachments,
@@ -262,6 +263,7 @@ export async function backfillEmailAddressForUser(
       const retainedMatches = await db
         .select({
           id: emailMessages.id,
+          isDraft: emailMessages.isDraft,
           gmailMessageId: emailMessages.gmailMessageId,
           fromEmail: emailMessages.fromEmail,
           subject: emailMessages.subject,
@@ -290,6 +292,7 @@ export async function backfillEmailAddressForUser(
         );
       if (!summaryOnly) {
         for (const row of retainedMatches) {
+          if (row.isDraft) continue;
           if (!row.bodyText && !row.bodyHtml) continue;
           try {
             await processIntelForMatched({
@@ -508,6 +511,7 @@ async function promoteSkipToMatched(
   const direction: "sent" | "received" = fromFull.includes(ownerLower)
     ? "sent"
     : "received";
+  const isDraft = gmailIsDraft(full.labelIds);
   const internalMs = full.internalDate ? Number(full.internalDate) : Date.now();
   const sentAt = new Date(internalMs);
 
@@ -530,6 +534,7 @@ async function promoteSkipToMatched(
       gmailThreadId: full.threadId,
       mailboxUserId: grant.userId,
       direction,
+      isDraft,
       sentAt,
       subject,
       snippet: summaryOnly ? null : (full.snippet ?? null),
@@ -577,7 +582,7 @@ async function promoteSkipToMatched(
   // re-emit proposals on repeat backfill runs against the same row;
   // phase B will sweep already-matched rows separately. Skipped
   // entirely in summary_only mode.
-  if (inserted[0] && !summaryOnly) {
+  if (inserted[0] && !summaryOnly && !isDraft) {
     await processIntelForMatched({
       mailboxUserId: grant.userId,
       messageRowId,
@@ -709,12 +714,12 @@ async function phaseB(
       })
       .from(emailMessages)
       .where(
-        cursor
+        and(eq(emailMessages.isDraft, false), cursor
           ? and(
               eq(emailMessages.mailboxUserId, userId),
               sql`${emailMessages.id} > ${cursor}`,
             )
-          : eq(emailMessages.mailboxUserId, userId),
+          : eq(emailMessages.mailboxUserId, userId)),
       )
       .orderBy(asc(emailMessages.id))
       .limit(PAGE);

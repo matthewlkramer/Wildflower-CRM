@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   MEETING_HISTORY_DAYS,
   meetingHistoryStart,
+  meetingResolvedText,
   meetingStaffNames,
+  meetingStatusLabel,
   shouldShowNoNotesAction,
 } from "./meetings";
 import { newMeetingWorkspaceHref } from "@/components/meeting-launcher-dialog";
@@ -59,5 +61,30 @@ describe("new meeting launcher", () => {
         label: "A donor name that does not belong in the URL",
       }),
     ).toBe("/meetings/new?contactKind=person&contactId=person-123");
+  });
+});
+
+describe("meeting status badge", () => {
+  const past = { inclusionReviewPending: false, hasMeetingNotes: false, hasNextSteps: false };
+  it("honors independent not-needed flags", () => {
+    expect(meetingStatusLabel(past, false)).toBe("both-missing");
+    expect(meetingStatusLabel({ ...past, hasMeetingNotes: true }, false)).toBe("next-steps-missing");
+    expect(
+      meetingStatusLabel({ ...past, hasMeetingNotes: true, nextStepsNotNeeded: true }, false),
+    ).toBe("complete");
+    expect(meetingStatusLabel({ ...past, nextStepsNotNeeded: true }, false)).toBe("notes-missing");
+    expect(meetingStatusLabel({ ...past, notesNotNeeded: true }, false)).toBe("next-steps-missing");
+    expect(
+      meetingStatusLabel({ ...past, notesNotNeeded: true, nextStepsNotNeeded: true }, false),
+    ).toBe("complete");
+    expect(meetingStatusLabel(past, true)).toBe("upcoming");
+  });
+  it("does not claim notes or next steps exist when only dismissed", () => {
+    expect(
+      meetingResolvedText({ ...past, hasMeetingNotes: true, nextStepsNotNeeded: true }),
+    ).toBe("Notes · no next steps needed");
+    expect(
+      meetingResolvedText({ ...past, notesNotNeeded: true, nextStepsNotNeeded: true }),
+    ).toBe("No notes needed · no next steps needed");
   });
 });

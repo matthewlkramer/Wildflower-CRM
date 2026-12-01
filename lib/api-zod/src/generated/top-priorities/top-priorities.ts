@@ -28,7 +28,8 @@ export const GetTopPrioritiesResponse = zod.object({
   "recentEmailThreads": zod.array(zod.object({
   "subject": zod.string(),
   "sentAt": zod.string().datetime({}),
-  "awaitingReply": zod.boolean()
+  "awaitingReply": zod.boolean(),
+  "isDraft": zod.boolean().optional()
 })).optional(),
   "openAsks": zod.array(zod.object({
   "opportunityId": zod.string(),
@@ -60,12 +61,19 @@ export const GetTopPrioritiesResponse = zod.object({
   "fullName": zod.string().nullish(),
   "anonymous": zod.boolean(),
   "ownerUserId": zod.string().nullable(),
+  "householdId": zod.string().nullish(),
+  "householdName": zod.string().nullish(),
+  "organizations": zod.array(zod.object({
+  "organizationId": zod.string(),
+  "organizationName": zod.string()
+})).optional(),
   "openOpportunityCount": zod.number(),
   "openTaskCount": zod.number(),
   "recentEmailThreads": zod.array(zod.object({
   "subject": zod.string(),
   "sentAt": zod.string().datetime({}),
-  "awaitingReply": zod.boolean()
+  "awaitingReply": zod.boolean(),
+  "isDraft": zod.boolean().optional()
 })).optional(),
   "openAsks": zod.array(zod.object({
   "opportunityId": zod.string(),

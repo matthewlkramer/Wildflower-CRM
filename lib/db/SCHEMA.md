@@ -453,6 +453,10 @@ a GIN index. Query with array operators (`@>`, `&&`, `<@`), **never**
 - `google_oauth_tokens`, `email_messages` (one row per mailbox per Gmail
   message, de-duplicated in the list endpoint), `email_attachments`,
   `tracked_emails` — Gmail sync + open tracking.
+  `email_messages.is_draft` retains the Gmail DRAFT label independently of
+  sent/received direction; drafts are not delivered-contact evidence.
+  `gifts_and_payments.thank_you_not_needed` is an explicit acknowledgement
+  dismissal, not a sent date. Both are defaulted additions in migration 0290.
 - `email_tracking_resolutions` — idempotent per-mailbox resolution state for
   active outbound and inbound email follow-up queues, with acting-reviewer
   provenance.
@@ -476,7 +480,10 @@ a GIN index. Query with array operators (`@>`, `&&`, `<@`), **never**
   notes can both point to a synced calendar event; the free-form note link is
   optional and many notes may document one meeting. A meeting-note dismissal is
   keyed to the physical Google event id, so it removes every synced copy from
-  the notes queue without deleting calendar evidence. Calendar rows also retain
+  the notes queue without deleting calendar evidence. Independent
+  `notes_not_needed` (legacy default true) and `next_steps_not_needed` (default
+  false) decisions share this row and its audit transaction; actual note/task
+  evidence is never fabricated by either dismissal. Calendar rows also retain
   Google `transparency` and visibility; active trip windows temporarily broaden
   capture to unmatched events, which default private.
   Meeting-note CRM associations are the `person_ids`, `organization_ids`, and

@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import {
   calendarEvents,
@@ -194,10 +194,10 @@ router.get(
             .select({ id: meetingNoteDismissals.id })
             .from(meetingNoteDismissals)
             .where(
-              eq(
+              and(eq(meetingNoteDismissals.notesNotNeeded, true), eq(
                 meetingNoteDismissals.gcalEventId,
                 calendarEventPhysicalKeySql(),
-              ),
+              )),
             ),
         ),
       );
@@ -350,12 +350,14 @@ router.patch(
   }),
 );
 
-router.post(
-  "/calendar-events/:id/no-notes",
-  asyncHandler(async (req, res) => {
+async function dismissMeetingRequirement(req: Request, res: Response, kind: "notes" | "next_steps") {
     const user = getAppUser(req);
     if (!user) {
       res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    if (user.role === "read_only") {
+      res.status(403).json({ error: "Read-only users cannot dismiss meeting requirements." });
       return;
     }
     const event = await db
@@ -386,10 +388,18 @@ router.post(
           // their historical value; empty ids use `crm:<id>`.
           // This prevents one blank id from dismissing every imported meeting.
           gcalEventId: eventKey,
+          notesNotNeeded: kind === "notes",
+          nextStepsNotNeeded: kind === "next_steps",
           dismissedByUserId: user.id,
         })
-        .onConflictDoNothing({
+        .onConflictDoUpdate({
           target: meetingNoteDismissals.gcalEventId,
+          set: {
+            ...(kind === "notes" ? { notesNotNeeded: true } : { nextStepsNotNeeded: true }),
+            dismissedByUserId: user.id,
+            dismissedAt: new Date(),
+          },
+          setWhere: eq(kind === "notes" ? meetingNoteDismissals.notesNotNeeded : meetingNoteDismissals.nextStepsNotNeeded, false),
         })
         .returning({ id: meetingNoteDismissals.id });
       if (!inserted) return;
@@ -397,19 +407,21 @@ router.post(
       await recordAudit(tx, req, {
         action: "create",
         entityType: "meeting_note_dismissal",
-        entityId: dismissalId,
-        summary: `Marked ${event.summary?.trim() || "calendar event"} as not needing notes`,
+        entityId: inserted.id,
+        summary: `Marked ${event.summary?.trim() || "calendar event"} as not needing ${kind === "notes" ? "notes" : "next steps"}`,
         metadata: {
           calendarEventId: event.id,
           gcalEventId: event.gcalEventId,
           eventKey,
+          requirement: kind,
         },
       });
     });
 
     res.status(204).end();
-  }),
-);
+}
+router.post("/calendar-events/:id/no-notes", asyncHandler((req, res) => dismissMeetingRequirement(req, res, "notes")));
+router.post("/calendar-events/:id/no-next-steps", asyncHandler((req, res) => dismissMeetingRequirement(req, res, "next_steps")));
 
 const changeEventArchive = asyncHandler(async (req, res) => {
   const user = getAppUser(req)!;

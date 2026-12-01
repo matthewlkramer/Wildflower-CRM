@@ -12,6 +12,7 @@ import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { chicagoToday } from "./effectiveProjectedCloseDate";
 import { loadFunderTargets, shiftDate } from "./funderCadence";
 import { deadlineHasPassed } from "./intelDetectors";
+import { opportunityFindingAmount, meetsOpportunityThreshold } from "./fundraisingOpportunityAmount";
 
 export type FindingKind = typeof fundraisingFindingReviews.$inferSelect.kind;
 type FindingReview =
@@ -39,6 +40,7 @@ const publicFields = {
 };
 
 const grantFields = {
+  amount: grantLeads.amount,
   id: grantLeads.id,
   title: grantLeads.title,
   url: grantLeads.url,
@@ -131,7 +133,7 @@ export async function resolveFundraisingFinding(kind: FindingKind, id: string) {
   return row ?? null;
 }
 
-export async function loadFundraisingBrief(all: boolean, now = new Date()) {
+export async function loadFundraisingBrief(all: boolean, now = new Date(), minimumOpportunityAmount?: number) {
   const today = chicagoToday(now);
   const since = new Date(now.valueOf() - (all ? 90 : 7) * 86_400_000);
   const [articles, grants, targets, states] = await Promise.all([
@@ -164,6 +166,7 @@ export async function loadFundraisingBrief(all: boolean, now = new Date()) {
       .map((row) => ({
         id: row.id,
         kind: "media" as const,
+        opportunityAmount: null,
         title: row.title ?? row.publicationName,
         category: row.category,
         summary: row.summary,
@@ -198,6 +201,7 @@ export async function loadFundraisingBrief(all: boolean, now = new Date()) {
       return {
         id: row.id,
         kind: "grant_lead" as const,
+        opportunityAmount: opportunityFindingAmount(row.amount),
         title: row.title,
         category: "funding_opportunity" as const,
         summary: publicSource?.summary ?? row.summary,
@@ -242,6 +246,7 @@ export async function loadFundraisingBrief(all: boolean, now = new Date()) {
     );
   }
   const ranked = findings
+    .filter(item => meetsOpportunityThreshold(item, minimumOpportunityAmount))
     .filter(
       (item) =>
         all ||

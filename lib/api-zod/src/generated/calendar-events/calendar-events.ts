@@ -74,7 +74,9 @@ export const ListCalendarEventsResponse = zod.object({
   "meetingNoteId": zod.string().nullable().describe('The note linked to this physical Google Calendar event, if one exists.'),
   "linkedNoteCount": zod.number().describe('Number of free-form CRM notes linked to this physical Google Calendar event.'),
   "hasMeetingNotes": zod.boolean().describe('True when either a structured meeting note or a free-form CRM note is linked to this physical Google Calendar event.'),
-  "hasNextSteps": zod.boolean().describe('True when the linked meeting note contains at least one action item.')
+  "hasNextSteps": zod.boolean().describe('True when the linked meeting note contains at least one action item.'),
+  "notesNotNeeded": zod.boolean().optional(),
+  "nextStepsNotNeeded": zod.boolean().optional()
 })),
   "pagination": zod.object({
   "page": zod.number(),
@@ -127,7 +129,9 @@ export const GetCalendarEventResponse = zod.object({
   "meetingNoteId": zod.string().nullable().describe('The note linked to this physical Google Calendar event, if one exists.'),
   "linkedNoteCount": zod.number().describe('Number of free-form CRM notes linked to this physical Google Calendar event.'),
   "hasMeetingNotes": zod.boolean().describe('True when either a structured meeting note or a free-form CRM note is linked to this physical Google Calendar event.'),
-  "hasNextSteps": zod.boolean().describe('True when the linked meeting note contains at least one action item.')
+  "hasNextSteps": zod.boolean().describe('True when the linked meeting note contains at least one action item.'),
+  "notesNotNeeded": zod.boolean().optional(),
+  "nextStepsNotNeeded": zod.boolean().optional()
 })
 
 export const UpdateCalendarEventAttendanceParams = zod.object({
@@ -179,7 +183,9 @@ export const UpdateCalendarEventAttendanceResponse = zod.object({
   "meetingNoteId": zod.string().nullable().describe('The note linked to this physical Google Calendar event, if one exists.'),
   "linkedNoteCount": zod.number().describe('Number of free-form CRM notes linked to this physical Google Calendar event.'),
   "hasMeetingNotes": zod.boolean().describe('True when either a structured meeting note or a free-form CRM note is linked to this physical Google Calendar event.'),
-  "hasNextSteps": zod.boolean().describe('True when the linked meeting note contains at least one action item.')
+  "hasNextSteps": zod.boolean().describe('True when the linked meeting note contains at least one action item.'),
+  "notesNotNeeded": zod.boolean().optional(),
+  "nextStepsNotNeeded": zod.boolean().optional()
 })
 
 export const UpdateCalendarEventPrivacyParams = zod.object({
@@ -230,7 +236,9 @@ export const UpdateCalendarEventPrivacyResponse = zod.object({
   "meetingNoteId": zod.string().nullable().describe('The note linked to this physical Google Calendar event, if one exists.'),
   "linkedNoteCount": zod.number().describe('Number of free-form CRM notes linked to this physical Google Calendar event.'),
   "hasMeetingNotes": zod.boolean().describe('True when either a structured meeting note or a free-form CRM note is linked to this physical Google Calendar event.'),
-  "hasNextSteps": zod.boolean().describe('True when the linked meeting note contains at least one action item.')
+  "hasNextSteps": zod.boolean().describe('True when the linked meeting note contains at least one action item.'),
+  "notesNotNeeded": zod.boolean().optional(),
+  "nextStepsNotNeeded": zod.boolean().optional()
 })
 
 export const ArchiveCalendarEventParams = zod.object({
@@ -242,6 +250,10 @@ export const RestoreCalendarEventParams = zod.object({
 })
 
 export const DismissCalendarEventNotesParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const DismissCalendarEventNextStepsParams = zod.object({
   "id": zod.coerce.string()
 })
 

@@ -12,7 +12,17 @@ import {
   useGetFundraisingBrief,
   useListDevelopmentMeetings,
   type FundraisingFinding,
+  type GetFundraisingBriefParams,
+  GetFundraisingBriefMinimumOpportunityAmount,
 } from "@workspace/api-client-react";
+import {
+  CalendarPlus,
+  ExternalLink,
+  Lightbulb,
+  RotateCcw,
+  ThumbsUp,
+  X,
+} from "lucide-react";
 import {
   ContactPicker,
   type PickedContact,
@@ -30,7 +40,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { formatDate } from "@/lib/format";
+import { formatCurrency, formatDate } from "@/lib/format";
 
 const CATEGORIES = {
   funding_opportunity: "Funding opportunity",
@@ -318,20 +328,275 @@ function FindingRow({
   );
 }
 
+export const BRIEF_THRESHOLDS = Object.values(
+  GetFundraisingBriefMinimumOpportunityAmount,
+).sort((a, b) => a - b);
+export const DEFAULT_BRIEF_THRESHOLD: GetFundraisingBriefMinimumOpportunityAmount =
+  GetFundraisingBriefMinimumOpportunityAmount.NUMBER_50000;
+
+function IconAction({
+  label,
+  onClick,
+  disabled,
+  children,
+  testId,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: React.ReactNode;
+  testId: string;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="h-6 w-6 text-muted-foreground hover:text-foreground"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      data-testid={testId}
+    >
+      {children}
+    </Button>
+  );
+}
+
+/** Known opportunity amount (or range ceiling); null when unknown. */
+export function findingAmountLabel(
+  finding: Pick<FundraisingFinding, "opportunityAmount">,
+): string | null {
+  return finding.opportunityAmount != null
+    ? formatCurrency(finding.opportunityAmount)
+    : null;
+}
+
+export const BRIEF_THRESHOLD_HINT =
+  "Ranges count at their ceiling; opportunities with unknown amounts are excluded.";
+
+export function CompactFindingRow({
+  finding,
+  readOnly,
+}: {
+  finding: FundraisingFinding;
+  readOnly: boolean;
+}) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  const [agendaOpen, setAgendaOpen] = useState(false);
+  async function review(next: FundraisingFinding["review"]) {
+    setSaving(true);
+    try {
+      await reviewFundraisingFinding(finding.id, {
+        kind: finding.kind,
+        review: next,
+      });
+      await queryClient.invalidateQueries({
+        queryKey: getGetFundraisingBriefQueryKey(),
+      });
+    } catch (error) {
+      toast({
+        title: "Could not save review",
+        description: error instanceof Error ? error.message : undefined,
+        variant: "destructive",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+  const meta = [
+    findingAmountLabel(finding),
+    finding.source,
+    finding.deadline
+      ? "Due " +
+        (finding.deadline.match(/^\d{4}-\d{2}-\d{2}$/)
+          ? formatDate(finding.deadline)
+          : finding.deadline)
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <li
+      className="flex items-center gap-2 py-1 text-sm"
+      data-testid={`row-finding-${finding.id}`}
+    >
+      <span
+        className={
+          "h-1.5 w-1.5 shrink-0 rounded-full " +
+          (finding.category === "funding_opportunity"
+            ? "bg-accent"
+            : "bg-primary/40")
+        }
+        title={CATEGORIES[finding.category]}
+        aria-label={CATEGORIES[finding.category]}
+      />
+      <div className="min-w-0 flex-1 truncate" title={finding.reason}>
+        {finding.organizationId && finding.organizationName ? (
+          <>
+            <Link
+              href={"/organizations/" + finding.organizationId}
+              className="font-medium text-primary hover:underline"
+            >
+              {finding.organizationName}
+            </Link>
+            <span className="text-muted-foreground"> · </span>
+          </>
+        ) : null}
+        <span className={finding.review === "dismissed" ? "line-through" : ""}>
+          {finding.title}
+        </span>
+        {meta ? (
+          <span className="text-xs text-muted-foreground"> · {meta}</span>
+        ) : null}
+        {finding.review === "useful" ? (
+          <span className="ml-1 text-xs font-medium text-primary">Useful</span>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center">
+        {finding.url ? (
+          <Button
+            asChild
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6 text-muted-foreground hover:text-foreground"
+          >
+            <a
+              href={finding.url}
+              target="_blank"
+              rel="noreferrer"
+              aria-label="Public source"
+              title="Public source"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </Button>
+        ) : null}
+        {finding.kind === "grant_lead" ? (
+          <Button
+            asChild
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6 text-muted-foreground hover:text-foreground"
+          >
+            <Link
+              href={"/grant-leads?lead=" + encodeURIComponent(finding.id)}
+              aria-label="Grant lead"
+              title="Grant lead"
+            >
+              <Lightbulb className="h-3.5 w-3.5" />
+            </Link>
+          </Button>
+        ) : null}
+        {!readOnly && finding.review !== "dismissed" ? (
+          <>
+            <IconAction
+              label="Add to agenda"
+              onClick={() => setAgendaOpen(true)}
+              testId={`button-agenda-${finding.id}`}
+            >
+              <CalendarPlus className="h-3.5 w-3.5" />
+            </IconAction>
+            <IconAction
+              label={finding.review === "useful" ? "Undo useful" : "Mark useful"}
+              disabled={saving}
+              onClick={() =>
+                void review(
+                  finding.review === "useful" ? "unreviewed" : "useful",
+                )
+              }
+              testId={`button-useful-${finding.id}`}
+            >
+              <ThumbsUp
+                className={
+                  "h-3.5 w-3.5 " +
+                  (finding.review === "useful" ? "fill-primary text-primary" : "")
+                }
+              />
+            </IconAction>
+            <IconAction
+              label="Dismiss"
+              disabled={saving}
+              onClick={() => void review("dismissed")}
+              testId={`button-dismiss-${finding.id}`}
+            >
+              <X className="h-3.5 w-3.5" />
+            </IconAction>
+          </>
+        ) : null}
+        {!readOnly && finding.review === "dismissed" ? (
+          <IconAction
+            label="Restore to review"
+            disabled={saving}
+            onClick={() => void review("unreviewed")}
+            testId={`button-restore-${finding.id}`}
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </IconAction>
+        ) : null}
+      </div>
+      {agendaOpen && (
+        <AddToAgenda finding={finding} onClose={() => setAgendaOpen(false)} />
+      )}
+    </li>
+  );
+}
+
 export function FundraisingBriefCard() {
-  const brief = useGetFundraisingBrief();
+  const [threshold, setThreshold] =
+    useState<GetFundraisingBriefMinimumOpportunityAmount>(
+      DEFAULT_BRIEF_THRESHOLD,
+    );
+  // Filters opportunity findings server-side only; gifts/news are unaffected.
+  const params: GetFundraisingBriefParams = {
+    minimumOpportunityAmount: threshold,
+  };
+  const brief = useGetFundraisingBrief(params, {
+    query: { queryKey: getGetFundraisingBriefQueryKey(params) },
+  });
   const { data: user } = useGetCurrentUser();
   return (
     <Card>
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
-        <CardTitle className="text-lg" role="heading" aria-level={2}>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 px-3 pb-1 pt-2">
+        <CardTitle className="text-base" role="heading" aria-level={2}>
           This week in fundraising
         </CardTitle>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/fundraising-brief">View findings and scan coverage</Link>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            Opportunities over
+            <select
+              className="h-7 rounded-md border bg-background px-1.5 text-xs text-foreground"
+              value={threshold}
+              onChange={(event) => {
+                const next = BRIEF_THRESHOLDS.find(
+                  (amount) => amount === Number(event.target.value),
+                );
+                if (next !== undefined) setThreshold(next);
+              }}
+              data-testid="select-brief-threshold"
+              aria-label="Minimum opportunity amount"
+            >
+              {BRIEF_THRESHOLDS.map((amount) => (
+                <option key={amount} value={amount}>
+                  {formatCurrency(amount)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button asChild variant="outline" size="sm" className="h-7">
+            <Link href="/fundraising-brief">Findings and scan coverage</Link>
+          </Button>
+        </div>
       </CardHeader>
-      <CardContent className="space-y-2">
+      <CardContent className="px-3 pb-2">
+        <p
+          className="mb-1 text-[11px] text-muted-foreground"
+          data-testid="text-brief-threshold-hint"
+        >
+          {BRIEF_THRESHOLD_HINT}
+        </p>
         {brief.isLoading && (
           <p className="text-sm text-muted-foreground">
             Loading fundraising updates…
@@ -339,7 +604,10 @@ export function FundraisingBriefCard() {
         )}
         {brief.isError && (
           <p className="text-sm text-destructive">
-            Fundraising updates could not be loaded.
+            Fundraising updates could not be loaded.{" "}
+            <button className="underline" onClick={() => void brief.refetch()}>
+              Retry
+            </button>
           </p>
         )}
         {brief.data?.findings.length === 0 && (
@@ -347,14 +615,17 @@ export function FundraisingBriefCard() {
             No priority findings surfaced in the last seven days.
           </p>
         )}
-        {brief.data?.findings.map((finding) => (
-          <FindingRow
-            key={finding.kind + finding.id}
-            finding={finding}
-            compact
-            readOnly={!user || user.role === "read_only"}
-          />
-        ))}
+        {brief.data && brief.data.findings.length > 0 ? (
+          <ul className="divide-y">
+            {brief.data.findings.map((finding) => (
+              <CompactFindingRow
+                key={finding.kind + finding.id}
+                finding={finding}
+                readOnly={!user || user.role === "read_only"}
+              />
+            ))}
+          </ul>
+        ) : null}
       </CardContent>
     </Card>
   );

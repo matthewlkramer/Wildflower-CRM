@@ -148,6 +148,7 @@ router.get(
       matchedOrganizationIds: emailMessages.matchedOrganizationIds,
       matchedHouseholdIds: emailMessages.matchedHouseholdIds,
       aiSummary: emailMessages.aiSummary,
+      isDraft: emailMessages.isDraft,
     };
     const deduped = db
       .selectDistinctOn([emailMessages.gmailMessageId], selectedFields)

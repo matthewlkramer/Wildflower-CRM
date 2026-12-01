@@ -173,9 +173,9 @@ export default function UpcomingMeetingsCard() {
 
   return (
     <Card data-testid="card-upcoming-meetings">
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 px-4 py-3">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 px-3 py-2">
         <div>
-          <CardTitle className="text-lg">Upcoming meetings</CardTitle>
+          <CardTitle className="text-base">Upcoming meetings</CardTitle>
           <p className="mt-1 text-xs text-muted-foreground">
             Calendar meetings scheduled during the next seven days.
           </p>
@@ -187,7 +187,7 @@ export default function UpcomingMeetingsCard() {
         />
       </CardHeader>
       <CardContent className="p-0">
-        <Table>
+        <Table className="[&_td]:py-1.5 [&_th]:h-8">
           <TableHeader>
             <TableRow>
               <TableHead className="px-4 py-1 sm:w-40">When</TableHead>
@@ -201,7 +201,7 @@ export default function UpcomingMeetingsCard() {
               <TableRow>
                 <TableCell
                   colSpan={4}
-                  className="py-4 text-center text-muted-foreground"
+                  className="py-3 text-center text-muted-foreground"
                 >
                   Loading meetings…
                 </TableCell>
@@ -210,7 +210,7 @@ export default function UpcomingMeetingsCard() {
               <TableRow>
                 <TableCell
                   colSpan={4}
-                  className="py-4 text-center text-muted-foreground"
+                  className="py-3 text-center text-muted-foreground"
                 >
                   Couldn't load {scope === "mine" ? "your" : "the team"}{" "}
                   calendar.
@@ -220,7 +220,7 @@ export default function UpcomingMeetingsCard() {
               <TableRow>
                 <TableCell
                   colSpan={4}
-                  className="py-4 text-center text-muted-foreground"
+                  className="py-3 text-center text-muted-foreground"
                 >
                   Nothing scheduled{" "}
                   {scope === "mine" ? "for you" : "for the team"} in the next

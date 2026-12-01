@@ -34,11 +34,11 @@ export function DashboardPrioritiesCard() {
 
   return (
     <Card data-testid="card-top-priorities">
-      <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
+      <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0 px-3 pb-1 pt-2">
         <div>
-          <CardTitle className="text-lg">Top priorities</CardTitle>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Funders, people, open asks, tasks, and recent giving in one view.
+          <CardTitle className="text-base">Top priorities</CardTitle>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Funders and individuals in one list, largest open ask first.
           </p>
         </div>
         <DashboardScopeToggle

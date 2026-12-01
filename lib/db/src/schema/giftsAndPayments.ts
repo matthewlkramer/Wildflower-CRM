@@ -193,6 +193,7 @@ export const giftsAndPayments = pgTable(
     // link time so the gifts list can sort/filter by acknowledgment date
     // without joining email_messages. Both go back to null on unlink.
     thankYouSentAt: date("thank_you_sent_at"),
+    thankYouNotNeeded: boolean("thank_you_not_needed").notNull().default(false),
     // SET NULL: if the source email message is ever purged from the sync
     // store, keep the thankYouSentAt date but drop the now-stale pointer.
     // The link is updateable from the gift page so a wrong auto-link

@@ -70,10 +70,10 @@ export function DashboardTasksCard() {
 
   return (
     <Card data-testid="card-tasks">
-      <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
+      <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0 px-3 pb-1 pt-2">
         <div>
-          <CardTitle className="text-lg">Open tasks</CardTitle>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <CardTitle className="text-base">Open tasks</CardTitle>
+          <p className="mt-0.5 text-xs text-muted-foreground">
             Open and waiting work, with linked CRM records and due dates.
           </p>
         </div>
@@ -84,24 +84,24 @@ export function DashboardTasksCard() {
         />
       </CardHeader>
       <CardContent className="p-0">
-        {!!slipping.data?.pagination.total && <section className="mx-4 mb-3 rounded-md border border-amber-300 bg-amber-50/40 p-3">
+        {!!slipping.data?.pagination.total && <section className="mx-3 mb-2 rounded-md border border-amber-300 bg-amber-50/40 px-2 py-1.5">
           <h3 className="text-sm font-semibold">Your slipping meeting next steps ({slipping.data.pagination.total})</h3>
           <p className="text-xs text-muted-foreground">Overdue, or without a due date for 7 days. Included when the next weekly agenda is opened.</p>
-          <ul className="divide-y">{slipping.data.data.map(task => <li key={task.id} className="py-2 text-sm">
+          <ul className="divide-y">{slipping.data.data.map(task => <li key={task.id} className="py-1 text-sm">
             {task.title}<MeetingTaskControls task={task} />
           </li>)}</ul>
           {slipping.data.pagination.total > 25 && <p className="text-xs">Showing the first 25. Review your open tasks for the remainder.</p>}
         </section>}
         {slipping.isError && <p role="alert" className="px-4 text-sm text-destructive">Could not check slipping meeting next steps.</p>}
-        <Table>
+        <Table className="[&_td]:py-1.5 [&_th]:h-8">
           <TableHeader>
             <TableRow>
-              <TableHead className="pl-6">Task</TableHead>
+              <TableHead className="pl-3">Task</TableHead>
               <TableHead className="w-28">Status</TableHead>
               <TableHead className="w-44">Assignee</TableHead>
               <TableHead className="w-36">Due</TableHead>
               <TableHead className="w-44">Related record</TableHead>
-              <TableHead className="w-24 pr-6 text-right">Done</TableHead>
+              <TableHead className="w-24 pr-3 text-right">Done</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -109,7 +109,7 @@ export function DashboardTasksCard() {
               <TableRow>
                 <TableCell
                   colSpan={6}
-                  className="py-8 text-center text-muted-foreground"
+                  className="py-5 text-center text-muted-foreground"
                 >
                   Loading tasks…
                 </TableCell>
@@ -118,7 +118,7 @@ export function DashboardTasksCard() {
               <TableRow>
                 <TableCell
                   colSpan={6}
-                  className="py-8 text-center text-muted-foreground"
+                  className="py-5 text-center text-muted-foreground"
                 >
                   Couldn't load {scope === "mine" ? "your" : "the team"} tasks.
                 </TableCell>
@@ -127,7 +127,7 @@ export function DashboardTasksCard() {
               <TableRow>
                 <TableCell
                   colSpan={6}
-                  className="py-8 text-center text-muted-foreground"
+                  className="py-5 text-center text-muted-foreground"
                 >
                   No open tasks{" "}
                   {scope === "mine" ? "assigned to you" : "for the team"}.
@@ -136,7 +136,7 @@ export function DashboardTasksCard() {
             ) : (
               tasks.map((task) => (
                 <TableRow key={task.id} data-testid={`dash-task-${task.id}`}>
-                  <TableCell className="pl-6 font-medium">
+                  <TableCell className="pl-3 font-medium">
                     {task.title}
                   </TableCell>
                   <TableCell>
@@ -161,7 +161,7 @@ export function DashboardTasksCard() {
                   <TableCell>
                     <TaskRecordLink task={task} />
                   </TableCell>
-                  <TableCell className="pr-6 text-right">
+                  <TableCell className="pr-3 text-right">
                     <Button
                       type="button"
                       variant="ghost"

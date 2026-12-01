@@ -2345,6 +2345,7 @@ export interface TopPriorityEmailThread {
   subject: string;
   sentAt: string;
   awaitingReply: boolean;
+  isDraft?: boolean;
 }
 
 export interface TopPriorityOrganization {
@@ -2362,6 +2363,11 @@ export interface TopPriorityOrganization {
   giftOrPledgeSummary?: TopPriorityGiftOrPledgeSummary | null;
 }
 
+export type TopPriorityPersonOrganizationsItem = {
+  organizationId: string;
+  organizationName: string;
+};
+
 export interface TopPriorityPerson {
   id: string;
   firstName: string | null;
@@ -2369,6 +2375,9 @@ export interface TopPriorityPerson {
   fullName?: string | null;
   anonymous: boolean;
   ownerUserId: string | null;
+  householdId?: string | null;
+  householdName?: string | null;
+  organizations?: TopPriorityPersonOrganizationsItem[];
   openOpportunityCount: number;
   openTaskCount: number;
   recentEmailThreads?: TopPriorityEmailThread[];
@@ -3634,6 +3643,8 @@ export interface GiftOrPayment {
   tags?: string | null;
   /** Date the linked thank-you email was sent. Snapshot of emailMessages.sentAt at link time. */
   thankYouSentAt?: string | null;
+  /** Explicit, reversible staff decision; does not record a sent acknowledgement. */
+  thankYouNotNeeded?: boolean;
   /** FK to the email_messages row that was identified as the thank-you. Read-only; set via /link-thank-you-email or the thank_you_acknowledgment proposal accept. */
   thankYouEmailMessageId?: string | null;
   /** Document attachments on the linked thank-you email (PDF / DOCX / etc.). Populated only on the detail endpoint. */
@@ -4453,6 +4464,7 @@ export interface CreateGiftOrPaymentBody {
 }
 
 export interface UpdateGiftOrPaymentBody {
+  thankYouNotNeeded?: boolean;
   legacyGiftId?: string | null;
   name?: string | null;
   details?: string | null;
@@ -9504,6 +9516,8 @@ export interface CalendarEvent {
   readonly hasMeetingNotes: boolean;
   /** True when the linked meeting note contains at least one action item. */
   readonly hasNextSteps: boolean;
+  readonly notesNotNeeded?: boolean;
+  readonly nextStepsNotNeeded?: boolean;
 }
 
 export type TripPlanDetail = TripPlanSummary & {
@@ -9593,6 +9607,8 @@ export interface EmailMessage {
   gmailThreadId?: string | null;
   mailboxUserId: string;
   direction: EmailMessageDirection;
+  /** Gmail DRAFT label; never evidence of sent outreach. */
+  isDraft?: boolean;
   sentAt: string;
   subject?: string | null;
   snippet?: string | null;
@@ -10505,6 +10521,8 @@ export interface FundraisingFinding {
   ownerName: string | null;
   reason: string;
   review: FundraisingFindingReview;
+  /** Known opportunity amount or range ceiling; never a gift amount. */
+  opportunityAmount?: number | null;
 }
 
 export type FunderScanCoverageCadence = typeof FunderScanCoverageCadence[keyof typeof FunderScanCoverageCadence];
@@ -12309,7 +12327,22 @@ export type UpdateOpportunityFollowUpBody = {
 
 export type GetFundraisingBriefParams = {
 all?: boolean;
+/**
+ * Minimum known funding opportunity amount; other findings are unaffected.
+ */
+minimumOpportunityAmount?: GetFundraisingBriefMinimumOpportunityAmount;
 };
+
+export type GetFundraisingBriefMinimumOpportunityAmount = typeof GetFundraisingBriefMinimumOpportunityAmount[keyof typeof GetFundraisingBriefMinimumOpportunityAmount];
+
+
+export const GetFundraisingBriefMinimumOpportunityAmount = {
+  NUMBER_5000: 5000,
+  NUMBER_10000: 10000,
+  NUMBER_25000: 25000,
+  NUMBER_50000: 50000,
+  NUMBER_100000: 100000,
+} as const;
 
 export type ListDevelopmentMeetingsParams = {
 /**
@@ -13372,6 +13405,10 @@ paymentMethod?: string[];
  * Presence filter on thank-you sent date (`has` = sent, `blank` = not sent).
  */
 thankYouSentAtPresence?: ListGiftsAndPaymentsThankYouSentAtPresence;
+/**
+ * Only unacknowledged, undismissed gifts from non-government donors.
+ */
+needsThankYou?: boolean;
 /**
  * Presence filter on date received (`has` = set, `blank` = null).
  */

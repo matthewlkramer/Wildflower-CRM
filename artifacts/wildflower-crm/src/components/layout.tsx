@@ -207,15 +207,12 @@ const navItems: NavEntry[] = [
     description:
       "Review received gifts and total giving by credited fiscal year and purpose.",
   },
-  { section: "Accounting" },
   {
     href: "/revenue-extractor",
     label: "Accounting Data",
     icon: FileBarChart,
     description: "Review gift coding and prepare the Finance export.",
   },
-
-  { section: "Reporting & planning" },
   {
     href: "/fiscal-year-report/current",
     label: "FY Report",

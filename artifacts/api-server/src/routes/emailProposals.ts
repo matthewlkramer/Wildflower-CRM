@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { nonDraftEmailSql } from "../lib/emailDeliveryState";
 import { db } from "@workspace/db";
 import {
   emailProposals,
@@ -296,7 +297,7 @@ router.post(
         const [msg] = await tx
           .select({ sentAt: emailMessages.sentAt })
           .from(emailMessages)
-          .where(eq(emailMessages.id, proposal.sourceMessageId))
+          .where(and(eq(emailMessages.id, proposal.sourceMessageId), nonDraftEmailSql()))
           .limit(1);
         if (!msg) {
           const failed: ApplyActionResult = {

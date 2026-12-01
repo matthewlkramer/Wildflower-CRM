@@ -12,6 +12,7 @@ import { logger } from "./logger";
 import { newId } from "./helpers";
 import { enqueueMatchedSignal } from "./taskSuggestionQueue";
 import { summarizeEmail } from "./summarizeEmail";
+import { gmailIsDraft } from "./emailDeliveryState";
 import {
   getMessage,
   getProfile,
@@ -380,14 +381,24 @@ export async function runIncrementalPass(
     latestHistoryId = page.historyId ?? latestHistoryId;
 
     const addedIds: string[] = [];
+    const deliveryChanges = new Set<string>();
     for (const h of page.history) {
       for (const a of h.messagesAdded ?? []) addedIds.push(a.message.id);
       for (const m of h.messages ?? []) addedIds.push(m.id);
+      for (const change of [...(h.labelsAdded ?? []), ...(h.labelsRemoved ?? [])]) {
+        if (change.labelIds.some(label => label === "DRAFT" || label === "SENT")) {
+          deliveryChanges.add(change.message.id);
+          addedIds.push(change.message.id);
+        }
+      }
     }
     const unique = [...new Set(addedIds)];
     let pageErrors = 0;
     if (unique.length > 0) {
-      const newIds = await filterUnseenIds(grant.userId, unique);
+      const newIds = [...new Set([
+        ...await filterUnseenIds(grant.userId, unique),
+        ...deliveryChanges,
+      ])];
       report.candidates += newIds.length;
       for (const id of newIds) {
         const ok = await processOneMessage(grant, id, report);
@@ -466,6 +477,7 @@ async function filterUnseenIds(
           eq(emailMessages.mailboxUserId, userId),
           inArray(emailMessages.gmailMessageId, ids),
           eq(emailMessages.attachmentsComplete, true),
+          eq(emailMessages.isDraft, false),
         ),
       ),
     db
@@ -726,7 +738,7 @@ async function processOneMessage(
     // persistence at all — unmatched-path intelligence inspects + stores
     // body-derived signals in email_proposals, so skip it entirely and
     // go straight to the skip-row insert below.
-    if (!summaryOnly && shouldFetchFullForIntel(fromFirst, subject)) {
+    if (!gmailIsDraft(meta.labelIds) && !summaryOnly && shouldFetchFullForIntel(fromFirst, subject)) {
       try {
         const fullForIntel = await getMessage(
           grant.accessToken,
@@ -839,6 +851,7 @@ async function processOneMessage(
   const direction: "sent" | "received" = fromFull.includes(ownerLower)
     ? "sent"
     : "received";
+  const isDraft = gmailIsDraft(full.labelIds);
   const internalMs = full.internalDate ? Number(full.internalDate) : Date.now();
   const sentAt = new Date(internalMs);
 
@@ -866,6 +879,7 @@ async function processOneMessage(
       gmailThreadId: full.threadId,
       mailboxUserId: grant.userId,
       direction,
+      isDraft,
       sentAt,
       subject,
       snippet: summaryOnly ? null : (full.snippet ?? null),
@@ -903,7 +917,7 @@ async function processOneMessage(
     // message but failed mid-attachment-loop). Look up the existing
     // row id so we can top up any missing attachments below.
     const existing = await db
-      .select({ id: emailMessages.id })
+      .select({ id: emailMessages.id, isDraft: emailMessages.isDraft })
       .from(emailMessages)
       .where(
         and(
@@ -914,10 +928,14 @@ async function processOneMessage(
       .then((r) => r[0]);
     if (!existing) return false;
     messageRowId = existing.id;
-    wasNewMessage = false;
+    wasNewMessage = existing.isDraft && !isDraft;
+    // Labels and Gmail internalDate can change when a stored draft is sent.
+    // Refresh only delivery metadata; never use From alone as proof of sending.
+    await db.update(emailMessages).set({ isDraft, sentAt, direction, updatedAt: new Date() })
+      .where(eq(emailMessages.id, existing.id));
   }
 
-  if (wasNewMessage) {
+  if (wasNewMessage && !isDraft) {
     // New matched email is a fresh relationship signal — refresh the matched
     // entities' cached next-step suggestions (debounced + priority-gated).
     enqueueMatchedSignal({
@@ -933,7 +951,7 @@ async function processOneMessage(
   // the DB at all in the steady state). Skip entirely in summary_only
   // mode — the owner has opted out of body-derived persistence, and
   // intel writes body excerpts into email_proposals.
-  if (wasNewMessage && !summaryOnly) {
+  if (wasNewMessage && !summaryOnly && !isDraft) {
     try {
       await processIntelForMatched({
         mailboxUserId: grant.userId,

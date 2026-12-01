@@ -218,6 +218,32 @@ afterAll(async () => {
 }, 60_000);
 
 describe.skipIf(!HAS_DB)("calendar event No notes action", () => {
+  it("dismisses next steps independently across copies, audits once and respects privacy and read-only roles", async () => {
+    try {
+      expect((await request(`/api/calendar-events/${PRIVATE_EVENT_ID}/no-next-steps`, { method: "POST" })).status).toBe(404);
+      currentUser.role = "read_only";
+      expect((await request(`/api/calendar-events/${EVENT_ID}/no-next-steps`, { method: "POST" })).status).toBe(403);
+      currentUser.role = "team_member";
+      for (const id of [EVENT_ID, EVENT_COPY_ID]) {
+        expect((await request(`/api/calendar-events/${id}/no-next-steps`, { method: "POST" })).status).toBe(204);
+      }
+      const event = await request(`/api/calendar-events/${EVENT_COPY_ID}`);
+      expect(event.json).toMatchObject({ nextStepsNotNeeded: true, notesNotNeeded: false, hasNextSteps: false });
+      const [disposition] = await db.select().from(schema.meetingNoteDismissals)
+        .where(drizzle.eq(schema.meetingNoteDismissals.gcalEventId, PHYSICAL_EVENT_ID));
+      const audits = await db.select().from(schema.auditLog).where(drizzle.eq(schema.auditLog.entityId, disposition.id));
+      expect(audits).toHaveLength(1);
+      expect((await request(`/api/calendar-events/${EVENT_ID}/no-notes`, { method: "POST" })).status).toBe(204);
+      expect((await request(`/api/calendar-events/${EVENT_ID}`)).json)
+        .toMatchObject({ nextStepsNotNeeded: true, notesNotNeeded: true, hasMeetingNotes: false, hasNextSteps: false });
+    } finally {
+      currentUser.role = "team_member";
+      const rows = await db.select().from(schema.meetingNoteDismissals)
+        .where(drizzle.eq(schema.meetingNoteDismissals.gcalEventId, PHYSICAL_EVENT_ID));
+      if (rows.length) await db.delete(schema.auditLog).where(drizzle.inArray(schema.auditLog.entityId, rows.map(row => row.id)));
+      await db.delete(schema.meetingNoteDismissals).where(drizzle.eq(schema.meetingNoteDismissals.gcalEventId, PHYSICAL_EVENT_ID));
+    }
+  });
   it("derives attendance from the saved transcript across synced copies", async () => {
     const noteId = `${RUN}_transcript_attendance`;
     await db.insert(schema.meetingNotes).values({

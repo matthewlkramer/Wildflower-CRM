@@ -336,6 +336,8 @@ export const GetTripPlanResponse = zod
             .describe(
               "True when the linked meeting note contains at least one action item.",
             ),
+          notesNotNeeded: zod.boolean().optional(),
+          nextStepsNotNeeded: zod.boolean().optional(),
         }),
       ),
       travelBookings: zod
@@ -786,6 +788,8 @@ export const DraftTripVisitsResponse = zod
             .describe(
               "True when the linked meeting note contains at least one action item.",
             ),
+          notesNotNeeded: zod.boolean().optional(),
+          nextStepsNotNeeded: zod.boolean().optional(),
         }),
       ),
       travelBookings: zod

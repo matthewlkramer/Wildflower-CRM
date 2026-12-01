@@ -41,6 +41,7 @@ export const emailMessages = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     direction: emailDirectionEnum("direction").notNull(),
+    isDraft: boolean("is_draft").notNull().default(false),
     // Gmail's internalDate (ms since epoch on Google's servers). This
     // is the timeline ordering key — we never re-key off the Date:
     // header since spam-era forwards lie about that.

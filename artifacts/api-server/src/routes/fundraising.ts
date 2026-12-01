@@ -16,6 +16,7 @@ import {
 } from "@workspace/db/schema";
 import {
   AddDevelopmentAgendaItemBody,
+  GetFundraisingBriefQueryParams,
   AssignDevelopmentActionBody,
   CreateDevelopmentMeetingBody,
   ListDevelopmentMeetingsQueryParams,
@@ -88,7 +89,9 @@ async function respondMeeting(res: Response, id: string) {
 router.get(
   "/fundraising/brief",
   asyncHandler(async (req, res) => {
-    res.json(await loadFundraisingBrief(parseBoolQuery(req, "all") === true));
+    const query = parseOrBadRequest(GetFundraisingBriefQueryParams, req.query, res);
+    if (!query) return;
+    res.json(await loadFundraisingBrief(parseBoolQuery(req, "all") === true, new Date(), query.minimumOpportunityAmount));
   }),
 );
 

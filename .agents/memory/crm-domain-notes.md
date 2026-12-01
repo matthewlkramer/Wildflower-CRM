@@ -17,6 +17,8 @@ relevant to the task.
 
 ## Gifts, pledges, and money records
 
+- Dashboard delivery policy: “A draft never counts as our latest outreach and never clears a ‘Donor replied — awaiting our response’ flag.” **Why:** Matt's Dec 1 review. **How to apply:** follow [the canonical dashboard rules](../../docs/dashboard.md); a recipient match alone is not proof the donor replied.
+
 - [Split gift into pledge](split-gift-into-pledge.md) — transform-in-place (keep original as 1st payment); matching-gift split intentionally allowed; lock allocation rows too; pledge stage derived (cash_in when fully paid).
 - [Pledge paid_amount derivation](pledge-status-rederivation.md) — paid_amount SUM EXCLUDES archived payments; out-of-band/raw-SQL changes don't re-run derivation — re-derive by mirroring deriveOppFields stage advance.
 - [Pledge write-off model](pledge-write-off-model.md) — many write-offs over time, ONE editable at once (FOR UPDATE app lock, unique index dropped); capacity = committed+writtenOff−paid must stay lockstep in 3 places.

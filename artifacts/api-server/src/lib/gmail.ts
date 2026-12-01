@@ -156,6 +156,8 @@ export interface GmailHistoryItem {
   id: string;
   messages?: GmailHistoryMessage[];
   messagesAdded?: { message: GmailHistoryMessage }[];
+  labelsAdded?: { message: GmailHistoryMessage; labelIds: string[] }[];
+  labelsRemoved?: { message: GmailHistoryMessage; labelIds: string[] }[];
 }
 
 export interface ListHistoryPage {
@@ -171,7 +173,9 @@ export async function listHistory(
 ): Promise<ListHistoryPage> {
   const sp = new URLSearchParams();
   sp.set("startHistoryId", startHistoryId);
-  sp.set("historyTypes", "messageAdded");
+  sp.append("historyTypes", "messageAdded");
+  sp.append("historyTypes", "labelAdded");
+  sp.append("historyTypes", "labelRemoved");
   if (pageToken) sp.set("pageToken", pageToken);
   try {
     const r = await gmailFetch(accessToken, `/history?${sp.toString()}`);

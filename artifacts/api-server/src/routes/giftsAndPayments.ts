@@ -1,4 +1,6 @@
 import { personGivingScope } from "../lib/personGivingScope";
+import { giftNeedsThankYouSql } from "../lib/giftThankYouEligibility";
+import { nonDraftEmailSql } from "../lib/emailDeliveryState";
 import {
   Router,
   type IRouter,
@@ -564,6 +566,8 @@ async function buildGiftsListWhere(
       filters.push(sql`${giftsAndPayments.thankYouSentAt} IS NOT NULL`);
     else if (q.thankYouSentAtPresence === "blank")
       filters.push(sql`${giftsAndPayments.thankYouSentAt} IS NULL`);
+    if (parseBoolQuery(req, "needsThankYou") === true)
+      filters.push(giftNeedsThankYouSql());
     if (q.dateReceivedPresence === "has")
       filters.push(sql`${giftsAndPayments.dateReceived} IS NOT NULL`);
     else if (q.dateReceivedPresence === "blank")
@@ -1252,6 +1256,9 @@ router.patch(
   asyncHandler(async (req, res) => {
     const body = parseOrBadRequest(UpdateGiftOrPaymentBody, req.body, res);
     if (!body) return;
+    if (body.thankYouNotNeeded !== undefined && getAppUser(req)?.role === "read_only") {
+      return res.status(403).json({ error: "Read-only users cannot dismiss thank-yous." });
+    }
     const id = paramId(req);
     const existing = await db
       .select()
@@ -2628,6 +2635,7 @@ router.get(
         and(
           eq(emailMessages.mailboxUserId, user.id),
           eq(emailMessages.direction, "sent"),
+          nonDraftEmailSql(),
           gte(emailMessages.sentAt, winStart),
           lte(emailMessages.sentAt, winEnd),
         ),
@@ -2707,6 +2715,7 @@ router.post(
         and(
           eq(emailMessages.id, emailMessageId),
           eq(emailMessages.mailboxUserId, user.id),
+          nonDraftEmailSql(),
         ),
       )
       .then((r) => r[0]);

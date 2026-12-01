@@ -29,7 +29,12 @@ import {
   ExternalLink,
   NotebookPen,
   MessageSquareOff,
+  ListX,
 } from "lucide-react";
+import {
+  nextStepsNotNeeded,
+  useDismissNextSteps,
+} from "@/lib/dashboard-review-api";
 import { useBrowserPreference } from "@/hooks/use-browser-preference";
 import { useToast } from "@/hooks/use-toast";
 import { MeetingAttendeeLine } from "@/components/meeting-attendee-line";
@@ -47,6 +52,12 @@ export function shouldShowNoNotesAction(
   event: Pick<CalendarEvent, "hasMeetingNotes">,
 ): boolean {
   return !event.hasMeetingNotes;
+}
+
+export function shouldShowNoNextStepsAction(
+  event: Pick<CalendarEvent, "hasNextSteps" | "nextStepsNotNeeded">,
+): boolean {
+  return !event.hasNextSteps && !nextStepsNotNeeded(event);
 }
 
 export function meetingStaffNames(
@@ -106,6 +117,51 @@ function meetingDate(event: CalendarEvent): string {
   return `${date} · ${startTime}${endTime ? `–${endTime}` : ""}`;
 }
 
+export type MeetingStatusLabel =
+  | "archived"
+  | "complete"
+  | "upcoming"
+  | "notes-missing"
+  | "next-steps-missing"
+  | "both-missing";
+
+/**
+ * Status for the Meetings badge. "Not needed" flags resolve their own
+ * requirement only; they never imply notes or tasks exist.
+ */
+export function meetingStatusLabel(
+  event: Pick<
+    CalendarEvent,
+    | "inclusionReviewPending"
+    | "hasMeetingNotes"
+    | "hasNextSteps"
+    | "notesNotNeeded"
+    | "nextStepsNotNeeded"
+  >,
+  future: boolean,
+): MeetingStatusLabel {
+  if (event.inclusionReviewPending) return "archived";
+  if (future && !event.hasMeetingNotes && !event.hasNextSteps) return "upcoming";
+  const notesMissing = !event.hasMeetingNotes && event.notesNotNeeded !== true;
+  const stepsMissing = !event.hasNextSteps && !nextStepsNotNeeded(event);
+  if (notesMissing && stepsMissing) return "both-missing";
+  if (notesMissing) return "notes-missing";
+  if (stepsMissing) return "next-steps-missing";
+  return "complete";
+}
+
+/** Text for the resolved badge: names only what actually exists. */
+export function meetingResolvedText(
+  event: Pick<
+    CalendarEvent,
+    "hasMeetingNotes" | "hasNextSteps" | "notesNotNeeded" | "nextStepsNotNeeded"
+  >,
+): string {
+  const notes = event.hasMeetingNotes ? "Notes" : "No notes needed";
+  const steps = event.hasNextSteps ? "next steps" : "no next steps needed";
+  return `${notes} · ${steps}`;
+}
+
 function StatusBadge({
   event,
   future,
@@ -113,28 +169,41 @@ function StatusBadge({
   event: CalendarEvent;
   future: boolean;
 }) {
-  if (event.inclusionReviewPending) return <Badge variant="secondary">Archived by rule</Badge>;
-  if (event.hasMeetingNotes && event.hasNextSteps) {
+  const status = meetingStatusLabel(event, future);
+  if (status === "archived") return <Badge variant="secondary">Archived by rule</Badge>;
+  if (status === "upcoming") return <Badge variant="secondary">Upcoming</Badge>;
+  if (status === "complete") {
+    const real = event.hasMeetingNotes && event.hasNextSteps;
     return (
-      <Badge className="gap-1 bg-emerald-700">
-        <CheckCircle2 className="h-3 w-3" /> Notes + next steps
+      <Badge
+        className={real ? "gap-1 bg-emerald-700" : "gap-1"}
+        variant={real ? "default" : "secondary"}
+        data-testid={`badge-meeting-status-${event.id}`}
+      >
+        <CheckCircle2 className="h-3 w-3" />{" "}
+        {real ? "Notes + next steps" : meetingResolvedText(event)}
       </Badge>
     );
   }
-  if (event.hasMeetingNotes) {
+  if (status === "next-steps-missing") {
     return (
       <Badge
         variant="outline"
         className="gap-1 border-amber-400 text-amber-700 dark:text-amber-300"
+        data-testid={`badge-meeting-status-${event.id}`}
       >
         <AlertTriangle className="h-3 w-3" /> Next steps missing
       </Badge>
     );
   }
-  if (future) return <Badge variant="secondary">Upcoming</Badge>;
   return (
-    <Badge variant="destructive" className="gap-1">
-      <AlertTriangle className="h-3 w-3" /> Notes missing
+    <Badge
+      variant="destructive"
+      className="gap-1"
+      data-testid={`badge-meeting-status-${event.id}`}
+    >
+      <AlertTriangle className="h-3 w-3" />{" "}
+      {status === "both-missing" ? "Notes + next steps missing" : "Notes missing"}
     </Badge>
   );
 }
@@ -145,12 +214,18 @@ function MeetingRow({
   staffNames,
   dismissing,
   onNoNotes,
+  canEdit = true,
+  dismissingNextSteps = false,
+  onNoNextSteps,
 }: {
   event: CalendarEvent;
   future: boolean;
   staffNames: string;
   dismissing: boolean;
   onNoNotes: () => void;
+  canEdit?: boolean;
+  dismissingNextSteps?: boolean;
+  onNoNextSteps?: () => void;
 }) {
   const title = event.summary?.trim() || "(no title)";
 
@@ -180,7 +255,19 @@ function MeetingRow({
             </a>
           </Button>
         ) : null}
-        {shouldShowNoNotesAction(event) ? (
+        {!future && canEdit && onNoNextSteps && shouldShowNoNextStepsAction(event) ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onNoNextSteps}
+            disabled={dismissingNextSteps}
+            data-testid={`button-no-next-steps-${event.id}`}
+          >
+            <ListX className="mr-1 h-3.5 w-3.5" />
+            {dismissingNextSteps ? "Saving…" : "No next steps"}
+          </Button>
+        ) : null}
+        {canEdit && shouldShowNoNotesAction(event) ? (
           <>
             <Button
               variant="outline"
@@ -290,6 +377,14 @@ export default function MeetingsPage() {
         });
       },
     },
+  });
+  const dismissNextSteps = useDismissNextSteps({
+    onError: () =>
+      toast({
+        title: "Could not mark No next steps",
+        description: "Please try the No next steps action again.",
+        variant: "destructive",
+      }),
   });
   const futureRows = (future.data?.data ?? []).filter(
     (event) => event.status !== "cancelled",
@@ -417,6 +512,14 @@ export default function MeetingsPage() {
                         dismissNotes.variables?.id === event.id
                       }
                       onNoNotes={() => dismissNotes.mutate({ id: event.id })}
+                      canEdit={Boolean(viewer) && viewer?.role !== "read_only"}
+                      dismissingNextSteps={
+                        dismissNextSteps.isPending &&
+                        dismissNextSteps.variables?.id === event.id
+                      }
+                      onNoNextSteps={() =>
+                        dismissNextSteps.mutate({ id: event.id })
+                      }
                     />
                   ))
                 )}

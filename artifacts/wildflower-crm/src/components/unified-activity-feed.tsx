@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { EmailDraftBadge } from "@/components/email-draft-badge";
 import { Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -1149,7 +1150,7 @@ export function UnifiedActivityFeed({
                           Add sender
                         </Button>
                       ) : null}
-                      {nt.giftId && r.direction === "sent" ? (
+                      {nt.giftId && r.direction === "sent" && !r.isDraft ? (
                         <Button
                           type="button"
                           size="sm"
@@ -1171,6 +1172,7 @@ export function UnifiedActivityFeed({
                       ) : null}
                     </div>
                     <div className="truncate font-medium">
+                      <EmailDraftBadge row={r} />{" "}
                       {r.subject
                         ? decodeHtmlEntities(r.subject)
                         : "(no subject)"}

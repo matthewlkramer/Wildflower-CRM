@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { EmailDraftBadge } from "@/components/email-draft-badge";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import {
@@ -337,7 +338,7 @@ export function ActivityTimeline({ personId, organizationId, householdId }: Prop
                       {r.hasAttachments ? <Paperclip className="h-3 w-3 text-muted-foreground" /> : null}
                       <span className="text-xs text-muted-foreground">{fmtWhen(r.sentAt)}</span>
                     </div>
-                    <div className="font-medium truncate">{r.subject ?? "(no subject)"}</div>
+                    <div className="flex items-center gap-1 font-medium truncate"><EmailDraftBadge row={r} /><span className="truncate">{r.subject ?? "(no subject)"}</span></div>
                     <div className="text-xs text-muted-foreground truncate">
                       {r.fromEmail ?? "(unknown)"}
                       {r.toEmails?.length ? ` → ${r.toEmails.join(", ")}` : ""}

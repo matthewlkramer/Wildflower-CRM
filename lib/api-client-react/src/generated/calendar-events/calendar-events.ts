@@ -503,3 +503,66 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return useMutation(getDismissCalendarEventNotesMutationOptions(options));
     }
+    export const getDismissCalendarEventNextStepsUrl = (id: string,) => {
+
+
+
+
+  return `/api/calendar-events/${id}/no-next-steps`
+}
+
+export const dismissCalendarEventNextSteps = async (id: string, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getDismissCalendarEventNextStepsUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getDismissCalendarEventNextStepsMutationOptions = <TError = ErrorType<NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof dismissCalendarEventNextSteps>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof dismissCalendarEventNextSteps>>, TError,{id: string}, TContext> => {
+
+const mutationKey = ['dismissCalendarEventNextSteps'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof dismissCalendarEventNextSteps>>, {id: string}> = (props) => {
+          const {id} = props ?? {};
+
+          return  dismissCalendarEventNextSteps(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DismissCalendarEventNextStepsMutationResult = NonNullable<Awaited<ReturnType<typeof dismissCalendarEventNextSteps>>>
+
+    export type DismissCalendarEventNextStepsMutationError = ErrorType<NotFoundResponse>
+
+    export const useDismissCalendarEventNextSteps = <TError = ErrorType<NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof dismissCalendarEventNextSteps>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof dismissCalendarEventNextSteps>>,
+        TError,
+        {id: string},
+        TContext
+      > => {
+      return useMutation(getDismissCalendarEventNextStepsMutationOptions(options));
+    }

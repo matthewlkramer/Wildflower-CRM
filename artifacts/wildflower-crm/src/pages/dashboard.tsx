@@ -244,7 +244,7 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
         <h1 className="text-2xl font-serif font-bold text-foreground">
@@ -292,9 +292,9 @@ export default function Dashboard() {
 
       {!hidden.includes("goals") && (
         <Card>
-          <CardHeader className="px-4 pb-2 pt-3">
+          <CardHeader className="px-3 pb-1 pt-2">
             <div className="flex items-center justify-between gap-4">
-              <CardTitle className="text-lg">Progress to goal</CardTitle>
+              <CardTitle className="text-base">Progress to goal</CardTitle>
               <div
                 className="flex items-center gap-2 text-sm"
                 data-testid="dashboard-track-toggle"
@@ -339,7 +339,7 @@ export default function Dashboard() {
               </p>
             ) : null}
           </CardHeader>
-          <CardContent className="space-y-3 px-4 pb-3">
+          <CardContent className="space-y-2 px-4 pb-2">
             {byFy.length === 0 ? (
               isLoading ? (
                 <DashboardGoalBarSkeleton />
@@ -360,7 +360,7 @@ export default function Dashboard() {
 
       {!hidden.includes("upcoming") && <UpcomingMeetingsCard />}
       {(!hidden.includes("past") || !hidden.includes("thanks")) && (
-        <div className={cn("grid gap-3 items-start",
+        <div className={cn("grid gap-2 items-start",
           !hidden.includes("past") && !hidden.includes("thanks") && "lg:grid-cols-2")}>
           {!hidden.includes("past") && <PastMeetingFollowUpsCard />}
           {!hidden.includes("thanks") && <GiftThankYousCard />}
@@ -380,10 +380,10 @@ export default function Dashboard() {
         {!hidden.includes("projections") && (
           <Link href="/projections">
             <Card className="cursor-pointer hover:bg-muted/30 transition-colors h-full">
-              <CardHeader className="px-4 pb-2 pt-3">
-                <CardTitle className="text-lg">Projections</CardTitle>
+              <CardHeader className="px-3 pb-1 pt-2">
+                <CardTitle className="text-base">Projections</CardTitle>
               </CardHeader>
-              <CardContent className="px-4 pb-3 text-sm text-muted-foreground">
+              <CardContent className="px-3 pb-2 text-sm text-muted-foreground">
                 Open-pipeline allocations by fiscal year and fund entity.
               </CardContent>
             </Card>
@@ -392,12 +392,12 @@ export default function Dashboard() {
         {!hidden.includes("deadlines") && (
           <Link href="/grants-calendar">
             <Card className="cursor-pointer hover:bg-muted/30 transition-colors h-full">
-              <CardHeader className="px-4 pb-2 pt-3">
-                <CardTitle className="text-lg">
+              <CardHeader className="px-3 pb-1 pt-2">
+                <CardTitle className="text-base">
                   Application/close deadlines
                 </CardTitle>
               </CardHeader>
-              <CardContent className="px-4 pb-3 text-sm text-muted-foreground">
+              <CardContent className="px-3 pb-2 text-sm text-muted-foreground">
                 Upcoming application deadlines and projected close dates.
               </CardContent>
             </Card>
@@ -406,10 +406,10 @@ export default function Dashboard() {
         {!hidden.includes("moves") && (
           <Link href="/moves">
             <Card className="cursor-pointer hover:bg-muted/30 transition-colors h-full">
-              <CardHeader className="px-4 pb-2 pt-3">
-                <CardTitle className="text-lg">Moves</CardTitle>
+              <CardHeader className="px-3 pb-1 pt-2">
+                <CardTitle className="text-base">Moves</CardTitle>
               </CardHeader>
-              <CardContent className="px-4 pb-3 text-sm text-muted-foreground">
+              <CardContent className="px-3 pb-2 text-sm text-muted-foreground">
                 People who haven't been contacted recently.
               </CardContent>
             </Card>
@@ -511,11 +511,11 @@ function WorklistsCard({
 }) {
   return (
     <Card data-testid="card-worklists">
-      <CardHeader className="px-4 pb-2 pt-3">
-        <CardTitle className="text-lg">Data cleanup and integrity</CardTitle>
+      <CardHeader className="px-3 pb-1 pt-2">
+        <CardTitle className="text-base">Data cleanup and integrity</CardTitle>
       </CardHeader>
-      <CardContent className="px-4 pb-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <CardContent className="px-3 pb-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
           {WORKLIST_ITEMS.map((item) => {
             const count = worklists?.[item.key];
             return (
@@ -524,7 +524,7 @@ function WorklistsCard({
                   className="cursor-pointer hover:bg-muted/30 transition-colors h-full"
                   data-testid={`worklist-tile-${item.key}`}
                 >
-                  <CardContent className="space-y-0.5 px-3 py-2">
+                  <CardContent className="space-y-0.5 px-3 py-1.5">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="font-medium text-sm">{item.label}</span>
                       {isLoading ? (

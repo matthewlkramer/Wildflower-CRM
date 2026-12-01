@@ -78,6 +78,16 @@ export function calendarEventSelection() {
         where n.archived_at IS NULL AND ${linkedEventMatchesCurrent}
       )
     )`.as("hasMeetingNotes"),
+    notesNotNeeded: sql<boolean>`exists (
+      SELECT 1 FROM meeting_note_dismissals disposition
+      WHERE disposition.gcal_event_id = ${calendarEventPhysicalKeySql()}
+        AND disposition.notes_not_needed
+    )`.as("notesNotNeeded"),
+    nextStepsNotNeeded: sql<boolean>`exists (
+      SELECT 1 FROM meeting_note_dismissals disposition
+      WHERE disposition.gcal_event_id = ${calendarEventPhysicalKeySql()}
+        AND disposition.next_steps_not_needed
+    )`.as("nextStepsNotNeeded"),
     hasNextSteps: sql<boolean>`exists (
       select 1
       from meeting_notes mn

@@ -12,6 +12,21 @@ it, but you don't need to read code to follow along.
 
 ---
 
+## Draft delivery boundary
+
+Gmail ingestion and backfill retain the DRAFT label independently of message
+direction. A stored draft is labelled throughout email views, not treated as
+sent outreach, and cannot be selected/applied as a sent thank-you. Relevant
+DRAFT/SENT label-history changes refresh cached delivery state; real delivery
+can emit the usual relationship signal once, whereas draft insertion cannot.
+Drafts are excluded from retained-message intelligence replay.
+
+Dashboard reply state additionally checks who actually sent the delivered
+message: a contact merely present in To/Cc is not evidence they replied.
+See [the dashboard rules and reviewed legacy-draft repair](dashboard.md) for
+private-subject boundaries and the human-run publish step. Old rows without
+provider labels are not silently bulk-classified from their subjects or dates.
+
 ## The big picture in one paragraph
 
 The **New correspondents** view includes unmatched sent-message headers from

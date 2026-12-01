@@ -141,6 +141,10 @@ paths:
       operationId: getFundraisingBrief
       parameters:
         - {"name":"all","in":"query","required":false,"schema":{"type":"boolean"}}
+        - name: minimumOpportunityAmount
+          in: query
+          description: Minimum known funding opportunity amount; other findings are unaffected.
+          schema: { type: integer, enum: [5000, 10000, 25000, 50000, 100000] }
       responses:
         "200":
           description: Success
@@ -5480,6 +5484,10 @@ paths:
             description: "Presence filter on thank-you sent date (`has` = sent, `blank` = not sent).",
             schema: { type: string, enum: [has, blank] },
           }
+        - name: needsThankYou
+          in: query
+          description: Only unacknowledged, undismissed gifts from non-government donors.
+          schema: { type: boolean }
         - {
             name: dateReceivedPresence,
             in: query,
@@ -7762,6 +7770,15 @@ paths:
           {
             description: "The physical meeting is dismissed from the meeting-notes queue.",
           }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /calendar-events/{id}/no-next-steps:
+    post:
+      operationId: dismissCalendarEventNextSteps
+      tags: [calendar-events]
+      parameters: [{ $ref: "#/components/parameters/IdPath" }]
+      responses:
+        "204": { description: The physical meeting does not need next steps; notes are unaffected. }
         "404": { $ref: "#/components/responses/NotFound" }
 
   # ─── Admin: per-user sync health + manual resync ──────────────────────────
@@ -16188,6 +16205,7 @@ components:
         subject: { type: string }
         sentAt: { type: string, format: date-time }
         awaitingReply: { type: boolean }
+        isDraft: { type: boolean }
 
     TopPriorityOrganization:
       type: object
@@ -16246,6 +16264,16 @@ components:
         fullName: { type: string, nullable: true }
         anonymous: { type: boolean }
         ownerUserId: { type: string, nullable: true }
+        householdId: { type: string, nullable: true }
+        householdName: { type: string, nullable: true }
+        organizations:
+          type: array
+          items:
+            type: object
+            required: [organizationId, organizationName]
+            properties:
+              organizationId: { type: string }
+              organizationName: { type: string }
         openOpportunityCount: { type: integer }
         openTaskCount: { type: integer }
         recentEmailThreads:
@@ -19150,6 +19178,9 @@ components:
             nullable: true,
             description: "Date the linked thank-you email was sent. Snapshot of emailMessages.sentAt at link time.",
           }
+        thankYouNotNeeded:
+          type: boolean
+          description: Explicit, reversible staff decision; does not record a sent acknowledgement.
         thankYouEmailMessageId:
           {
             type: string,
@@ -19635,6 +19666,7 @@ components:
     UpdateGiftOrPaymentBody:
       type: object
       properties:
+        thankYouNotNeeded: { type: boolean }
         legacyGiftId: { type: string, nullable: true }
         name: { type: string, nullable: true }
         details: { type: string, nullable: true }
@@ -26590,6 +26622,7 @@ components:
         gmailThreadId: { type: string, nullable: true }
         mailboxUserId: { type: string }
         direction: { type: string, enum: [sent, received] }
+        isDraft: { type: boolean, description: Gmail DRAFT label; never evidence of sent outreach. }
         sentAt: { type: string, format: date-time }
         subject: { type: string, nullable: true }
         snippet: { type: string, nullable: true }
@@ -26793,6 +26826,8 @@ components:
             readOnly: true,
             description: "True when the linked meeting note contains at least one action item.",
           }
+        notesNotNeeded: { type: boolean, readOnly: true }
+        nextStepsNotNeeded: { type: boolean, readOnly: true }
     CalendarEventList:
       type: object
       required: [data, pagination]
@@ -27880,6 +27915,7 @@ components:
         ownerName: {"type":"string","nullable":true}
         reason: {"type":"string"}
         review: {"type":"string","enum":["unreviewed","useful","dismissed"]}
+        opportunityAmount: { type: number, nullable: true, description: Known opportunity amount or range ceiling; never a gift amount. }
     FunderScanCoverage:
       type: object
       required: ["organizationId","organizationName","cadence","reason","lastCheckedAt","lastAttemptAt","status","findingCount"]

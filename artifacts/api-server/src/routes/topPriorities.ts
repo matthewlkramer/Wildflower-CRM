@@ -6,45 +6,13 @@ import { requireAuth } from "../middlewares/requireAuth";
 import { asyncHandler } from "../lib/helpers";
 import { getAppUser } from "../lib/appRequest";
 import { ANON_LABEL, canSeeIdentity } from "../lib/identityVisibility";
+import { recentEmailThreadsExpr as recentThreadsExpr } from "../lib/emailDeliveryState";
 
 const router: IRouter = Router();
 router.use(requireAuth);
 
 const ORGS_ID = sql.raw(`"organizations"."id"`);
 const PEOPLE_ID = sql.raw(`"people"."id"`);
-
-// Private mail still determines the latest thread date and reply state for
-// everyone, but its subject is visible only to the mailbox owner.
-function recentThreadsExpr(
-  matchColumn: "matched_organization_ids" | "matched_person_ids",
-  entityId: typeof ORGS_ID,
-  viewerId: string,
-) {
-  const column = sql.raw(`m.${matchColumn}`);
-  return sql`(
-    SELECT COALESCE(JSON_AGG(JSON_BUILD_OBJECT(
-      'subject', latest.subject,
-      'sentAt', latest.sent_at,
-      'awaitingReply', latest.direction = 'received'
-    ) ORDER BY latest.sent_at DESC), '[]'::json)
-    FROM (
-      SELECT distinct_threads.subject, distinct_threads.sent_at, distinct_threads.direction
-      FROM (
-        SELECT DISTINCT ON (COALESCE(m.gmail_thread_id, m.gmail_message_id))
-          CASE WHEN NOT m.is_private OR m.mailbox_user_id = ${viewerId}
-            THEN COALESCE(NULLIF(BTRIM(m.subject), ''), '(no subject)')
-            ELSE 'Private email thread' END AS subject,
-          m.sent_at,
-          m.direction
-        FROM email_messages m
-        WHERE ${column} @> ARRAY[${entityId}]::text[]
-        ORDER BY COALESCE(m.gmail_thread_id, m.gmail_message_id), m.sent_at DESC, m.id DESC
-      ) distinct_threads
-      ORDER BY distinct_threads.sent_at DESC
-      LIMIT 3
-    ) latest
-  )`;
-}
 
 // ─── Correlated subquery fragments scoped to organizations.id ──────────────
 
@@ -356,6 +324,19 @@ router.get(
           firstName: people.firstName,
           lastName: people.lastName,
           fullName: people.fullName,
+          householdId: people.primaryHouseholdId,
+          householdName: sql<string | null>`(SELECT h.name FROM households h WHERE h.id = ${people.primaryHouseholdId})`.as("household_name"),
+          organizations: sql<Array<{ organizationId: string; organizationName: string; anonymous: boolean; ownerUserId: string | null }>>`(
+            SELECT COALESCE(json_agg(json_build_object(
+              'organizationId', o.id, 'organizationName', o.name,
+              'anonymous', o.anonymous, 'ownerUserId', o.owner_user_id
+            ) ORDER BY o.name, o.id), '[]'::json)
+            FROM organizations o WHERE o.archived_at IS NULL AND EXISTS (
+              SELECT 1 FROM people_entity_roles affiliation
+              WHERE affiliation.organization_id = o.id AND affiliation.person_id = ${PEOPLE_ID}
+                AND affiliation.current = 'current'
+            )
+          )`.as("organizations"),
           anonymous: people.anonymous,
           ownerUserId: people.ownerUserId,
           openOpportunityCount: sql<number>`${personOpenOppCountExpr}`.as(
@@ -468,6 +449,13 @@ router.get(
       return {
         ...p,
         ...names,
+        householdName: personVisible ? p.householdName : (p.householdName ? ANON_LABEL : null),
+        organizations: (p.organizations ?? []).map((org) => ({
+          organizationId: org.organizationId,
+          organizationName: personVisible
+            ? maskOrgName(org.organizationName, org.anonymous, org.ownerUserId, viewerId, viewerRole)
+            : ANON_LABEL,
+        })),
         openAsks,
         recentEmailThreads: personVisible
           ? p.recentEmailThreads

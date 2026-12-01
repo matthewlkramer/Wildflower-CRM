@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState, Fragment } from "react";
+import { withNeedsThankYou } from "@/lib/dashboard-review-api";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import { useTableState, sortRows, SortableTH } from "@/lib/table-helpers";
@@ -532,6 +533,10 @@ export default function Gifts() {
     )
       ? (rawWorklist as ListGiftsAndPaymentsWorklist)
       : undefined;
+  // Dashboard "View all gifts" queue (?needsThankYou=true). URL-driven only,
+  // layered on top of saved views like the worklist preset.
+  const needsThankYou =
+    new URLSearchParams(urlSearch).get("needsThankYou") === "true";
   const { toast } = useToast();
   const isAdmin = useIsAdmin();
   const queryClient = useQueryClient();
@@ -565,6 +570,7 @@ export default function Gifts() {
     ...(isAdmin && showArchived ? { includeArchived: true } : {}),
     ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
     ...(worklist ? { worklist } : {}),
+    ...(needsThankYou ? withNeedsThankYou() : {}),
     ...(types.length > 0 ? { type: [...types].sort() as GiftType[] } : {}),
     ...(owners.length > 0 ? { ownerUserId: [...owners].sort() } : {}),
     ...(fiscalYears.length > 0 ? { fiscalYear: [...fiscalYears].sort() } : {}),
@@ -1617,6 +1623,27 @@ export default function Gifts() {
         }
         onClearAll={clearAll}
       />
+
+      {needsThankYou && (
+        <div
+          className="flex items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+          data-testid="needs-thank-you-banner"
+        >
+          <span>
+            Showing: <strong>Gifts needing thank-yous</strong> (government
+            gifts and gifts marked no thank-you needed are excluded)
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-amber-900 hover:bg-amber-100"
+            onClick={() => navigate("/gifts")}
+            data-testid="needs-thank-you-banner-clear"
+          >
+            Clear
+          </Button>
+        </div>
+      )}
 
       {worklist && (
         <div

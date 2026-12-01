@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { EmailDraftBadge } from "@/components/email-draft-badge";
 import {
   useGetEmailMessage,
   useUpdateEmailMessagePrivacy,
@@ -67,6 +68,7 @@ export function EmailDetailDialog({ emailId, onClose }: Props) {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             {data?.isPrivate ? <Lock className="h-4 w-4" /> : null}
+            <EmailDraftBadge row={data} />
             <span>
               {data?.subject ? decodeHtmlEntities(data.subject) : "(no subject)"}
             </span>

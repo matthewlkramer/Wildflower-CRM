@@ -9,6 +9,18 @@ import * as zod from "zod";
 
 export const GetFundraisingBriefQueryParams = zod.object({
   all: zod.coerce.boolean().optional(),
+  minimumOpportunityAmount: zod
+    .union([
+      zod.literal(5000),
+      zod.literal(10000),
+      zod.literal(25000),
+      zod.literal(50000),
+      zod.literal(100000),
+    ])
+    .optional()
+    .describe(
+      "Minimum known funding opportunity amount; other findings are unaffected.",
+    ),
 });
 
 export const getFundraisingBriefResponseFindingsItemIdMax = 128;
@@ -39,6 +51,12 @@ export const GetFundraisingBriefResponse = zod.object({
       ownerName: zod.string().nullable(),
       reason: zod.string(),
       review: zod.enum(["unreviewed", "useful", "dismissed"]),
+      opportunityAmount: zod
+        .number()
+        .nullish()
+        .describe(
+          "Known opportunity amount or range ceiling; never a gift amount.",
+        ),
     }),
   ),
   coverage: zod.array(

@@ -1,4 +1,5 @@
 import {
+  boolean,
   index,
   pgTable,
   text,
@@ -18,6 +19,8 @@ export const meetingNoteDismissals = pgTable(
   {
     id: text("id").primaryKey(),
     gcalEventId: text("gcal_event_id").notNull(),
+    notesNotNeeded: boolean("notes_not_needed").notNull().default(true),
+    nextStepsNotNeeded: boolean("next_steps_not_needed").notNull().default(false),
     dismissedByUserId: text("dismissed_by_user_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
