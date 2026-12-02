@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__Development_CRM",
+      "mcp__Replit__ask_question",
+      "mcp__Replit__resolve_app_by_name",
+      "mcp__Replit__update_app_using_prompt",
+      "mcp__Replit__search_apps",
+      "mcp__Replit__list_apps",
+      "mcp__Replit__list_app_files",
+      "mcp__Replit__read_app_file",
+      "mcp__Replit__get_publish_status",
+      "mcp__claude-code-remote__send_later",
+      "Read(//mnt/project-files/**)",
+      "Edit(//mnt/project-files/**)",
+      "Write(//mnt/project-files/**)",
+      "Bash(ls:*)",
+      "Bash(cat:*)",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(wc:*)",
+      "Bash(grep:*)",
+      "Bash(git status:*)",
+      "Bash(git log:*)",
+      "Bash(git diff:*)",
+      "Bash(git show:*)",
+      "Bash(gh api:*)"
+    ],
+    "ask": [
+      "Bash(gh api *-X *)",
+      "Bash(gh api *--method *)",
+      "Bash(gh api *-f *)",
+      "Bash(gh api *-F *)",
+      "Bash(gh api *--field *)",
+      "Bash(gh api *--raw-field *)",
+      "Bash(gh api *--input *)"
+    ]
+  }
+}
